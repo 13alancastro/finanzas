@@ -1,0 +1,670 @@
+package com.example
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.PostAdd
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.database.AppDatabase
+import com.example.data.model.ClientRecord
+import com.example.data.model.DeliveryStatus
+import com.example.data.repository.AccountingRepository
+import com.example.ui.components.ClientCard
+import com.example.ui.components.GreetingSummaryCard
+import com.example.ui.dialogs.AccountSwitchDialog
+import com.example.ui.dialogs.AddEditClientDialog
+import com.example.ui.dialogs.HistoryDialog
+import com.example.ui.dialogs.LiquidationDialog
+import com.example.ui.dialogs.ProductsDialog
+import com.example.ui.dialogs.SettingsDialog
+import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.viewmodel.AccountingViewModel
+import com.example.ui.viewmodel.ClientFilter
+import androidx.compose.runtime.LaunchedEffect
+import java.util.Calendar
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val database = AppDatabase.getInstance(applicationContext)
+        val repository = AccountingRepository(database)
+        val viewModelFactory = AccountingViewModel.Factory(repository)
+
+        setContent {
+            val viewModel: AccountingViewModel = viewModel(factory = viewModelFactory)
+            val themeMode by viewModel.themeMode.collectAsState()
+
+            MyApplicationTheme(themeMode = themeMode) {
+                CocaColaApp(viewModel = viewModel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CocaColaApp(viewModel: AccountingViewModel) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val activeAccount by viewModel.activeAccount.collectAsState()
+    val allAccounts by viewModel.allAccounts.collectAsState()
+    val activeCycle by viewModel.activeCycle.collectAsState()
+    val clients by viewModel.clients.collectAsState()
+    val rawCycleClients by viewModel.rawCycleClients.collectAsState()
+    val allCycles by viewModel.allCycles.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val clientFilter by viewModel.clientFilter.collectAsState()
+    val themeMode by viewModel.themeMode.collectAsState()
+
+    // Products states
+    val availableProducts by viewModel.availableProducts.collectAsState()
+    val soldProducts by viewModel.soldProducts.collectAsState()
+    val availableProductsCount by viewModel.availableProductsCount.collectAsState()
+    val isProductsOpen by viewModel.isProductsDialogOpen.collectAsState()
+
+    // Dialog flags
+    val isAddEditOpen by viewModel.isAddEditClientOpen.collectAsState()
+    val editingClient by viewModel.editingClient.collectAsState()
+    val voiceDraft by viewModel.voiceDraftText.collectAsState()
+    val isLiquidationOpen by viewModel.isLiquidationOpen.collectAsState()
+    val isAccountSwitchOpen by viewModel.isAccountSwitchOpen.collectAsState()
+    val isHistoryOpen by viewModel.isHistoryOpen.collectAsState()
+    val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
+    val lastLiquidatedCycle by viewModel.lastLiquidatedCycle.collectAsState()
+
+    // Calculated metrics
+    val totalCollected = remember(rawCycleClients) { rawCycleClients.sumOf { it.amountPaid } }
+    val totalPending = remember(rawCycleClients) { rawCycleClients.sumOf { it.pendingBalance } }
+    val totalClientsCount = rawCycleClients.size
+    val completeDeliveries = remember(rawCycleClients) { rawCycleClients.count { it.deliveryStatus == DeliveryStatus.COMPLETED } }
+    val rejectedDeliveries = remember(rawCycleClients) { rawCycleClients.count { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS } }
+    val pendingDebtClientsCount = remember(rawCycleClients) { rawCycleClients.count { it.pendingBalance > 0 } }
+    val alarmClientsCount = remember(rawCycleClients) { rawCycleClients.count { it.reminderTimestamp != null } }
+
+    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+
+    LaunchedEffect(Unit) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val greeting = when {
+            hour in 5..11 -> "¡Buenos días! ☀️"
+            hour in 12..18 -> "¡Buenas tardes! 🌤️"
+            else -> "¡Buenas noches! 🌙"
+        }
+        snackbarHostState.showSnackbar("$greeting Bienvenido a Coca-cola")
+    }
+
+    // Speech recognition launcher
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                viewModel.processVoiceInput(spoken)
+            }
+        }
+    }
+
+    fun startVoiceCommand() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el cliente, monto pagado o saldo pendiente...")
+            }
+            speechLauncher.launch(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Abriendo registro manual...", Toast.LENGTH_SHORT).show()
+            viewModel.openAddClientDialog()
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { viewModel.openSettingsDialog() }
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.cocacola_logo),
+                            contentDescription = "Logo Coca-cola",
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Coca-cola",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Ventas & Cobranza",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    // Products Available button with badge
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFE1F5FE),
+                        modifier = Modifier
+                            .clickable { viewModel.openProductsDialog() }
+                            .padding(end = 6.dp)
+                            .testTag("top_bar_products_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Inventory2,
+                                contentDescription = "Productos",
+                                tint = Color(0xFF0277BD),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Stock ($availableProductsCount)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF01579B)
+                            )
+                        }
+                    }
+
+                    // Account switcher
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .clickable { viewModel.openAccountSwitchDialog() }
+                            .padding(end = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = "Cuentas",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            val username = activeAccount?.username ?: "Usuario"
+                            val displayUser = if (username.length > 8) username.take(7) + ".." else username
+                            Text(
+                                text = displayUser,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
+                    // History icon
+                    IconButton(
+                        onClick = { viewModel.openHistoryDialog() },
+                        modifier = Modifier.testTag("history_button")
+                    ) {
+                        Icon(imageVector = Icons.Default.History, contentDescription = "Historial", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+
+                    // Settings icon
+                    IconButton(
+                        onClick = { viewModel.openSettingsDialog() },
+                        modifier = Modifier.testTag("settings_button")
+                    ) {
+                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Ajustes", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { viewModel.openAddClientDialog() },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Nuevo Cliente", fontWeight = FontWeight.Bold) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("fab_add_client")
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Notice banner if a cycle was just liquidated
+            item {
+                AnimatedVisibility(visible = lastLiquidatedCycle != null) {
+                    val justLiquidated = lastLiquidatedCycle
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFE8F5E9),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF2E7D32), modifier = Modifier.size(24.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text("¡Ciclo liquidado con éxito!", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF1B5E20))
+                                    Text(
+                                        text = "Total cerrado: ${currencyFormat.format(justLiquidated?.totalCollected ?: 0.0)}. Registro limpiado para nuevo ciclo.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF2E7D32)
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { viewModel.dismissLastLiquidatedCycle() }) {
+                                Icon(Icons.Default.Close, contentDescription = "Descartar", tint = Color(0xFF2E7D32), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Top Greeting & Financial Summary Card
+            item {
+                GreetingSummaryCard(
+                    account = activeAccount,
+                    activeCycle = activeCycle,
+                    totalCollected = totalCollected,
+                    totalPending = totalPending,
+                    totalClients = totalClientsCount,
+                    completeDeliveries = completeDeliveries,
+                    rejectedDeliveries = rejectedDeliveries,
+                    availableProductsCount = availableProductsCount,
+                    onAddClientClick = { viewModel.openAddClientDialog() },
+                    onLiquidateClick = { viewModel.openLiquidationDialog() },
+                    onProductsClick = { viewModel.openProductsDialog() },
+                    onExportPdfClick = {
+                        if (rawCycleClients.isEmpty()) {
+                            Toast.makeText(context, "No hay clientes en este ciclo para exportar", Toast.LENGTH_SHORT).show()
+                        } else {
+                            viewModel.exportCurrentCyclePdf(context)
+                        }
+                    },
+                    onExportCsvClick = {
+                        if (rawCycleClients.isEmpty()) {
+                            Toast.makeText(context, "No hay clientes en este ciclo para exportar", Toast.LENGTH_SHORT).show()
+                        } else {
+                            viewModel.exportCurrentCycleCsv(context)
+                        }
+                    },
+                    onVoiceClick = { startVoiceCommand() }
+                )
+            }
+
+            // Search and Status Filters
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { viewModel.setSearchQuery(it) },
+                        placeholder = { Text("Buscar cliente, saldo pendiente, rechazo...") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotBlank()) {
+                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Limpiar")
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("search_clients_input"),
+                        shape = RoundedCornerShape(14.dp),
+                        singleLine = true
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Extended Filter chips including Saldo Pendiente and Alarmas
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = clientFilter == ClientFilter.ALL,
+                            onClick = { viewModel.setClientFilter(ClientFilter.ALL) },
+                            label = { Text("Todos (${rawCycleClients.size})", fontSize = 11.sp) },
+                            modifier = Modifier.testTag("filter_all_chip")
+                        )
+                        FilterChip(
+                            selected = clientFilter == ClientFilter.PENDING_BALANCE,
+                            onClick = { viewModel.setClientFilter(ClientFilter.PENDING_BALANCE) },
+                            label = { Text("Pendientes ($pendingDebtClientsCount)", fontSize = 11.sp) },
+                            leadingIcon = {
+                                if (clientFilter == ClientFilter.PENDING_BALANCE) {
+                                    Icon(Icons.Default.MoneyOff, contentDescription = null, modifier = Modifier.size(14.dp))
+                                }
+                            },
+                            modifier = Modifier.testTag("filter_pending_chip")
+                        )
+                        FilterChip(
+                            selected = clientFilter == ClientFilter.WITH_ALARM,
+                            onClick = { viewModel.setClientFilter(ClientFilter.WITH_ALARM) },
+                            label = { Text("Alarmas ($alarmClientsCount)", fontSize = 11.sp) },
+                            leadingIcon = {
+                                if (clientFilter == ClientFilter.WITH_ALARM) {
+                                    Icon(Icons.Default.Alarm, contentDescription = null, modifier = Modifier.size(14.dp))
+                                }
+                            },
+                            modifier = Modifier.testTag("filter_alarm_chip")
+                        )
+                        FilterChip(
+                            selected = clientFilter == ClientFilter.REJECTED,
+                            onClick = { viewModel.setClientFilter(ClientFilter.REJECTED) },
+                            label = { Text("Rechazos ($rejectedDeliveries)", fontSize = 11.sp) },
+                            modifier = Modifier.testTag("filter_rejections_chip")
+                        )
+                    }
+                }
+            }
+
+            // Section Header
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Clientes del Ciclo Actual",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${clients.size} registro(s)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Empty state
+            if (clients.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PostAdd,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank() || clientFilter != ClientFilter.ALL)
+                                    "No se encontraron clientes con el filtro aplicado."
+                                else
+                                    "Sin registros en el ciclo actual",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank() || clientFilter != ClientFilter.ALL)
+                                    "Prueba cambiando el término de búsqueda o filtro."
+                                else
+                                    "Agrega clientes, cuánto te pagaron, saldo pendiente con alarma de recordatorio, o vende productos del inventario disponible.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(clients, key = { it.id }) { client ->
+                    ClientCard(
+                        client = client,
+                        onEditClick = { viewModel.openEditClientDialog(it) },
+                        onDeleteClick = {
+                            viewModel.deleteClient(context, it)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Cliente eliminado del ciclo")
+                            }
+                        },
+                        onMarkFullyPaid = {
+                            viewModel.markClientFullyPaid(context, it)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Saldo de '${it.name}' liquidado como pagado")
+                            }
+                        }
+                    )
+                }
+            }
+
+            // Bottom Spacing for FAB
+            item {
+                Spacer(modifier = Modifier.height(72.dp))
+            }
+        }
+    }
+
+    // Dialogs
+    if (isAddEditOpen) {
+        AddEditClientDialog(
+            clientToEdit = editingClient,
+            voiceDraft = voiceDraft,
+            availableProducts = availableProducts,
+            onDismiss = { viewModel.closeAddEditClientDialog() },
+            onSaveBitmap = { ctx, bmp -> viewModel.saveGiftPhoto(ctx, bmp) },
+            onConfirm = { id, name, phone, address, amount, pending, reminderTime, note, desc, status, rej, gift, photo ->
+                viewModel.saveClient(
+                    context = context,
+                    id = id,
+                    name = name,
+                    phone = phone,
+                    address = address,
+                    amountPaid = amount,
+                    pendingBalance = pending,
+                    reminderTimestamp = reminderTime,
+                    reminderNote = note,
+                    description = desc,
+                    deliveryStatus = status,
+                    rejectedProduct = rej,
+                    hasGift = gift,
+                    giftPhotoFileName = photo
+                )
+                coroutineScope.launch {
+                    val msg = if (reminderTime != null)
+                        "Cliente '$name' guardado con alarma de pago programada ⏰"
+                    else
+                        "Cliente '$name' guardado con éxito"
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }
+        )
+    }
+
+    if (isProductsOpen) {
+        ProductsDialog(
+            availableProducts = availableProducts,
+            soldProducts = soldProducts,
+            onDismiss = { viewModel.closeProductsDialog() },
+            onAddProduct = { name, price ->
+                viewModel.addProduct(name, price)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Producto '$name' agregado a disponibles")
+                }
+            },
+            onMarkAsSold = { productId, clientName ->
+                viewModel.markProductAsSold(productId, clientName)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Producto marcado como Vendido ✓")
+                }
+            },
+            onMarkAsAvailable = { productId ->
+                viewModel.markProductAsAvailable(productId)
+            },
+            onDeleteProduct = { prod ->
+                viewModel.deleteProduct(prod)
+            }
+        )
+    }
+
+    if (isLiquidationOpen) {
+        LiquidationDialog(
+            cycle = activeCycle,
+            clients = rawCycleClients,
+            onDismiss = { viewModel.closeLiquidationDialog() },
+            onConfirmLiquidation = { notes ->
+                viewModel.confirmLiquidation(notes)
+            },
+            onExportPdf = {
+                viewModel.exportCurrentCyclePdf(context)
+            },
+            onExportCsv = {
+                viewModel.exportCurrentCycleCsv(context)
+            }
+        )
+    }
+
+    if (isAccountSwitchOpen) {
+        AccountSwitchDialog(
+            activeAccount = activeAccount,
+            allAccounts = allAccounts,
+            onDismiss = { viewModel.closeAccountSwitchDialog() },
+            onSelectAccount = { id -> viewModel.switchAccount(id) },
+            onCreateAccount = { user, biz, pin -> viewModel.createAccount(user, biz, pin) }
+        )
+    }
+
+    if (isHistoryOpen) {
+        HistoryDialog(
+            cycles = allCycles,
+            onDismiss = { viewModel.closeHistoryDialog() },
+            onExportPdf = { cycle -> viewModel.exportHistoricalCyclePdf(context, cycle) },
+            onExportCsv = { cycle -> viewModel.exportHistoricalCycleCsv(context, cycle) }
+        )
+    }
+
+    if (isSettingsOpen) {
+        SettingsDialog(
+            currentThemeMode = themeMode,
+            onSelectThemeMode = { viewModel.setThemeMode(it) },
+            onDismiss = { viewModel.closeSettingsDialog() }
+        )
+    }
+}

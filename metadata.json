@@ -1,0 +1,6 @@
+{
+  "name": "Coca-cola",
+  "description": "Control de preventa, cobros, inventario disponible, recordatorios de pago y liquidación.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

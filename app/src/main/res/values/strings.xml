@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Coca-cola</string>
+    <string name="greeting_welcome">¡Hola! Bienvenido a Coca-cola</string>
+    <string name="summary_title">Resumen Financiero</string>
+    <string name="total_collected">Total Cobrado</string>
+    <string name="total_clients">Clientes Atendidos</string>
+    <string name="add_client">Agregar Cliente</string>
+    <string name="liquidate_cycle">Liquidar Ciclo</string>
+</resources>
