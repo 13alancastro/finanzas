@@ -357,6 +357,33 @@ fun AddEditClientDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Teléfono (opcional)") },
+                    leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("client_phone_input"),
+                    singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Dirección (opcional)") },
+                    leadingIcon = { Icon(Icons.Default.Place, contentDescription = null) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("client_address_input"),
+                    singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // Amount Paid input
                 OutlinedTextField(
                     value = amountPaidText,
@@ -770,30 +797,6 @@ fun AddEditClientDialog(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-
-                // Optional Phone and Address
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("Teléfono") },
-                        leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
-                        label = { Text("Dirección") },
-                        leadingIcon = { Icon(Icons.Default.Place, contentDescription = null) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
