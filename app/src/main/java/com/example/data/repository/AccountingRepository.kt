@@ -1,0 +1,208 @@
+package com.example.data.repository
+
+import com.example.data.database.AppDatabase
+import com.example.data.model.ClientRecord
+import com.example.data.model.DeliveryStatus
+import com.example.data.model.UserAccount
+import com.example.data.model.WorkCycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
+
+class AccountingRepository(private val database: AppDatabase) {
+    private val accountDao = database.accountDao()
+    private val cycleDao = database.cycleDao()
+    private val clientDao = database.clientDao()
+
+    val allAccounts: Flow<List<UserAccount>> = accountDao.getAllAccounts()
+    val activeAccount: Flow<UserAccount?> = accountDao.getActiveAccountFlow()
+
+    fun getActiveCycleFlow(accountId: Long): Flow<WorkCycle?> {
+        return cycleDao.getActiveCycleFlow(accountId)
+    }
+
+    fun getClientsForCycleFlow(cycleId: Long): Flow<List<ClientRecord>> {
+        return clientDao.getClientsForCycleFlow(cycleId)
+    }
+
+    fun getAllCyclesFlow(accountId: Long): Flow<List<WorkCycle>> {
+        return cycleDao.getAllCyclesFlow(accountId)
+    }
+
+    suspend fun ensureActiveCycle(accountId: Long): WorkCycle {
+        return withContext(Dispatchers.IO) {
+            val existing = cycleDao.getActiveCycle(accountId)
+            if (existing != null) {
+                existing
+            } else {
+                val cycleCount = cycleDao.countCycles(accountId)
+                val newCycle = WorkCycle(
+                    userAccountId = accountId,
+                    cycleNumber = cycleCount + 1,
+                    title = "Ciclo #${cycleCount + 1}",
+                    status = "ACTIVE"
+                )
+                val newId = cycleDao.insertCycle(newCycle)
+                newCycle.copy(id = newId)
+            }
+        }
+    }
+
+    suspend fun ensureDefaultAccount(): UserAccount {
+        return withContext(Dispatchers.IO) {
+            val existing = accountDao.getActiveAccount()
+            if (existing != null) {
+                existing
+            } else {
+                val id = accountDao.insertAccount(
+                    UserAccount(
+                        username = "Mi Negocio",
+                        businessName = "Distribuciones y Cobranzas",
+                        role = "Principal",
+                        isActive = true
+                    )
+                )
+                val account = accountDao.getAccountById(id) ?: UserAccount(
+                    id = id,
+                    username = "Mi Negocio",
+                    businessName = "Distribuciones y Cobranzas",
+                    isActive = true
+                )
+                ensureActiveCycle(account.id)
+                account
+            }
+        }
+    }
+
+    suspend fun switchAccount(accountId: Long) {
+        withContext(Dispatchers.IO) {
+            accountDao.setActiveAccount(accountId)
+            ensureActiveCycle(accountId)
+        }
+    }
+
+    suspend fun createAccount(username: String, businessName: String, pin: String): Long {
+        return withContext(Dispatchers.IO) {
+            val id = accountDao.insertAccount(
+                UserAccount(
+                    username = username.trim(),
+                    businessName = businessName.trim().ifEmpty { "Negocio $username" },
+                    pin = pin.trim(),
+                    isActive = false
+                )
+            )
+            // also initialize a first cycle for this account
+            cycleDao.insertCycle(
+                WorkCycle(
+                    userAccountId = id,
+                    cycleNumber = 1,
+                    title = "Ciclo #1",
+                    status = "ACTIVE"
+                )
+            )
+            id
+        }
+    }
+
+    suspend fun addClient(client: ClientRecord): Long {
+        return withContext(Dispatchers.IO) {
+            clientDao.insertClient(client)
+        }
+    }
+
+    suspend fun updateClient(client: ClientRecord) {
+        withContext(Dispatchers.IO) {
+            clientDao.updateClient(client)
+        }
+    }
+
+    suspend fun deleteClient(client: ClientRecord) {
+        withContext(Dispatchers.IO) {
+            clientDao.deleteClient(client)
+        }
+    }
+
+    suspend fun liquidateCycle(cycleId: Long, notes: String = ""): WorkCycle {
+        return withContext(Dispatchers.IO) {
+            val currentCycle = cycleDao.getCycleById(cycleId)
+                ?: throw IllegalStateException("Cycle not found")
+            val clients = clientDao.getClientsForCycle(cycleId)
+
+            val totalPaid = clients.sumOf { it.amountPaid }
+            val totalPending = clients.sumOf { it.pendingBalance }
+            val totalClientsCount = clients.size
+            val fullCount = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED }
+            val rejectionsCount = clients.count { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
+
+            val liquidated = currentCycle.copy(
+                status = "LIQUIDATED",
+                endTime = System.currentTimeMillis(),
+                totalCollected = totalPaid,
+                totalPending = totalPending,
+                totalClients = totalClientsCount,
+                completeDeliveries = fullCount,
+                rejectedDeliveries = rejectionsCount,
+                notes = notes
+            )
+            cycleDao.updateCycle(liquidated)
+
+            // Clean & reset automatically: Start a fresh new active cycle for immediate next shift
+            val nextCycleCount = cycleDao.countCycles(currentCycle.userAccountId) + 1
+            val newCycle = WorkCycle(
+                userAccountId = currentCycle.userAccountId,
+                cycleNumber = nextCycleCount,
+                title = "Ciclo #$nextCycleCount",
+                status = "ACTIVE"
+            )
+            val newId = cycleDao.insertCycle(newCycle)
+
+            newCycle.copy(id = newId)
+        }
+    }
+
+    private val productDao = database.productDao()
+
+    fun getAvailableProductsFlow(accountId: Long) = productDao.getAvailableProductsFlow(accountId)
+    fun getSoldProductsFlow(accountId: Long) = productDao.getSoldProductsFlow(accountId)
+    fun getAllProductsFlow(accountId: Long) = productDao.getAllProductsFlow(accountId)
+    fun getAvailableCountFlow(accountId: Long) = productDao.getAvailableCountFlow(accountId)
+
+    suspend fun addProduct(accountId: Long, name: String, price: Double): Long {
+        return withContext(Dispatchers.IO) {
+            productDao.insertProduct(
+                com.example.data.model.ProductItem(
+                    userAccountId = accountId,
+                    name = name.trim(),
+                    price = price,
+                    isSold = false
+                )
+            )
+        }
+    }
+
+    suspend fun markProductAsSold(productId: Long, clientName: String = "") {
+        withContext(Dispatchers.IO) {
+            productDao.markAsSold(productId, clientName.trim(), System.currentTimeMillis())
+        }
+    }
+
+    suspend fun markProductAsAvailable(productId: Long) {
+        withContext(Dispatchers.IO) {
+            productDao.markAsAvailable(productId)
+        }
+    }
+
+    suspend fun deleteProduct(product: com.example.data.model.ProductItem) {
+        withContext(Dispatchers.IO) {
+            productDao.deleteProduct(product)
+        }
+    }
+
+    suspend fun getCycleClients(cycleId: Long): List<ClientRecord> {
+        return withContext(Dispatchers.IO) {
+            clientDao.getClientsForCycle(cycleId)
+        }
+    }
+}
