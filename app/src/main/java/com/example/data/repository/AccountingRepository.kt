@@ -1,11 +1,15 @@
 package com.example.data.repository
 
 import com.example.data.database.AppDatabase
+import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.HelperContribution
+import com.example.data.model.HelperProfile
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import kotlinx.coroutines.Dispatchers
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -15,6 +19,8 @@ class AccountingRepository(private val database: AppDatabase) {
     private val accountDao = database.accountDao()
     private val cycleDao = database.cycleDao()
     private val clientDao = database.clientDao()
+    private val cashLiquidationDao = database.cashLiquidationDao()
+    private val helperDao = database.helperDao()
 
     val allAccounts: Flow<List<UserAccount>> = accountDao.getAllAccounts()
     val activeAccount: Flow<UserAccount?> = accountDao.getActiveAccountFlow()
@@ -124,41 +130,100 @@ class AccountingRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun liquidateCycle(cycleId: Long, notes: String = ""): WorkCycle {
+    fun getCashLiquidationsFlow(accountId: Long) = cashLiquidationDao.getForAccountFlow(accountId)
+
+    fun getHelperProfilesFlow(accountId: Long) = helperDao.getProfilesForAccountFlow(accountId)
+
+    suspend fun createHelperProfile(accountId: Long, name: String): Long {
+        val normalizedName = name.trim()
+        require(normalizedName.isNotEmpty()) { "Escribe el nombre del ayudante" }
         return withContext(Dispatchers.IO) {
-            val currentCycle = cycleDao.getCycleById(cycleId)
-                ?: throw IllegalStateException("Cycle not found")
-            val clients = clientDao.getClientsForCycle(cycleId)
+            database.withTransaction {
+                require(helperDao.countProfilesForAccount(accountId) < 5) {
+                    "Solo puedes crear hasta 5 perfiles de ayudantes"
+                }
+                helperDao.insertProfile(HelperProfile(userAccountId = accountId, name = normalizedName))
+            }
+        }
+    }
 
-            val totalPaid = clients.sumOf { it.amountPaid }
-            val totalPending = clients.sumOf { it.pendingBalance }
-            val totalClientsCount = clients.size
-            val fullCount = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED }
-            val rejectionsCount = clients.count { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
+    suspend fun addHelperContribution(profileId: Long, amount: Double) {
+        require(amount > 0.0) { "El monto debe ser mayor que cero" }
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val timestamp = System.currentTimeMillis()
+                helperDao.insertContribution(
+                    HelperContribution(helperProfileId = profileId, amount = amount, timestamp = timestamp)
+                )
+                helperDao.addToTotal(profileId, amount)
+            }
+        }
+    }
 
-            val liquidated = currentCycle.copy(
-                status = "LIQUIDATED",
-                endTime = System.currentTimeMillis(),
-                totalCollected = totalPaid,
-                totalPending = totalPending,
-                totalClients = totalClientsCount,
-                completeDeliveries = fullCount,
-                rejectedDeliveries = rejectionsCount,
-                notes = notes
-            )
-            cycleDao.updateCycle(liquidated)
+    suspend fun recordLiquidation(
+        cycleId: Long,
+        accountId: Long,
+        type: String,
+        requestedAmount: Double,
+        notes: String = ""
+    ): WorkCycle? {
+        return withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val currentCycle = cycleDao.getCycleById(cycleId)
+                    ?: throw IllegalStateException("Cycle not found")
+                require(currentCycle.userAccountId == accountId) { "El ciclo no pertenece a esta cuenta" }
 
-            // Clean & reset automatically: Start a fresh new active cycle for immediate next shift
-            val nextCycleCount = cycleDao.countCycles(currentCycle.userAccountId) + 1
-            val newCycle = WorkCycle(
-                userAccountId = currentCycle.userAccountId,
-                cycleNumber = nextCycleCount,
-                title = "Ciclo #$nextCycleCount",
-                status = "ACTIVE"
-            )
-            val newId = cycleDao.insertCycle(newCycle)
+                val clients = clientDao.getClientsForCycle(cycleId)
+                val totalPaid = clients.sumOf { it.amountPaid }
+                val alreadyDelivered = cashLiquidationDao.getTotalDeliveredForCycle(cycleId)
+                val outstanding = (totalPaid - alreadyDelivered).coerceAtLeast(0.0)
+                require(type == "PARTIAL" || type == "TOTAL") { "Tipo de liquidación inválido" }
+                val amount = if (type == "TOTAL") outstanding else requestedAmount
+                require(amount >= 0.0 && (type == "TOTAL" || amount > 0.0)) {
+                    "El monto de la liquidación parcial debe ser mayor que cero"
+                }
+                require(amount <= outstanding + 0.005) {
+                    "El monto no puede superar el saldo pendiente de liquidar"
+                }
 
-            newCycle.copy(id = newId)
+                cashLiquidationDao.insert(
+                    CashLiquidationRecord(
+                        userAccountId = accountId,
+                        cycleId = cycleId,
+                        type = type,
+                        amount = amount,
+                        notes = notes.trim()
+                    )
+                )
+
+                if (type == "PARTIAL") {
+                    null
+                } else {
+                    val totalPending = clients.sumOf { it.pendingBalance }
+                    val fullCount = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED }
+                    val rejectionsCount = clients.count { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
+                    val liquidated = currentCycle.copy(
+                        status = "LIQUIDATED",
+                        endTime = System.currentTimeMillis(),
+                        totalCollected = totalPaid,
+                        totalPending = totalPending,
+                        totalClients = clients.size,
+                        completeDeliveries = fullCount,
+                        rejectedDeliveries = rejectionsCount,
+                        notes = notes.trim()
+                    )
+                    cycleDao.updateCycle(liquidated)
+
+                    val nextCycleCount = cycleDao.countCycles(currentCycle.userAccountId) + 1
+                    val newCycle = WorkCycle(
+                        userAccountId = currentCycle.userAccountId,
+                        cycleNumber = nextCycleCount,
+                        title = "Ciclo #$nextCycleCount",
+                        status = "ACTIVE"
+                    )
+                    newCycle.copy(id = cycleDao.insertCycle(newCycle))
+                }
+            }
         }
     }
 

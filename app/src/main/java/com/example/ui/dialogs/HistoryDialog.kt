@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.WorkCycle
+import com.example.data.model.CashLiquidationRecord
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,6 +50,7 @@ import java.util.Locale
 @Composable
 fun HistoryDialog(
     cycles: List<WorkCycle>,
+    liquidationRecords: List<CashLiquidationRecord>,
     onDismiss: () -> Unit,
     onExportPdf: (WorkCycle) -> Unit,
     onExportCsv: (WorkCycle) -> Unit
@@ -120,6 +122,50 @@ fun HistoryDialog(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                if (liquidationRecords.isNotEmpty()) {
+                    Text("Registro de dinero entregado", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            liquidationRecords.take(20).forEachIndexed { index, record ->
+                                val cycleName = cycles.firstOrNull { it.id == record.cycleId }?.title ?: "Ciclo"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "$cycleName · ${if (record.type == "PARTIAL") "Parcial" else "Total"}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            dateFormat.format(Date(record.timestamp)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(currencyFormat.format(record.amount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                }
+                                if (index < liquidationRecords.take(20).lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                }
+                            }
+                            val totalDelivered = liquidationRecords.sumOf { it.amount }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Total entregado", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text(currencyFormat.format(totalDelivered), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 if (liquidatedCycles.isEmpty()) {
                     Box(

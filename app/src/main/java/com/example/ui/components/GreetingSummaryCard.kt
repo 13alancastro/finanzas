@@ -63,6 +63,7 @@ fun GreetingSummaryCard(
     availableProductsCount: Int,
     onAddClientClick: () -> Unit,
     onLiquidateClick: () -> Unit,
+    onHelpersClick: () -> Unit,
     onProductsClick: () -> Unit,
     onExportPdfClick: () -> Unit,
     onExportCsvClick: () -> Unit,
@@ -291,6 +292,21 @@ fun GreetingSummaryCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Liquidar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = onHelpersClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .testTag("helpers_button"),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Añadir ayudantes (hasta 5)", fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))

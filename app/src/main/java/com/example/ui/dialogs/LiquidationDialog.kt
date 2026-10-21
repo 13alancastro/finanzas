@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -31,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,30 +49,44 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.ClientRecord
+import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.WorkCycle
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
 fun LiquidationDialog(
     cycle: WorkCycle?,
     clients: List<ClientRecord>,
+    liquidationRecords: List<CashLiquidationRecord>,
+    errorMessage: String?,
     onDismiss: () -> Unit,
-    onConfirmLiquidation: (notes: String) -> Unit,
+    onConfirmLiquidation: (type: String, amount: Double, notes: String) -> Unit,
+    onClearError: () -> Unit,
     onExportPdf: () -> Unit,
     onExportCsv: () -> Unit
 ) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     var notes by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf("TOTAL") }
+    var partialAmountText by remember { mutableStateOf("") }
 
     val totalAmount = remember(clients) { clients.sumOf { it.amountPaid } }
     val totalPending = remember(clients) { clients.sumOf { it.pendingBalance } }
+    val deliveredAmount = remember(liquidationRecords) { liquidationRecords.sumOf { it.amount } }
+    val amountToDeliver = (totalAmount - deliveredAmount).coerceAtLeast(0.0)
+    val partialAmount = partialAmountText.replace(',', '.').toDoubleOrNull()
+    val validPartialAmount = partialAmount != null && partialAmount > 0.0 && partialAmount <= amountToDeliver + 0.005
     val totalClients = clients.size
     val completeCount = remember(clients) { clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED } }
     val rejectedCount = remember(clients) { clients.count { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS } }
@@ -176,6 +192,80 @@ fun LiquidationDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text("Tipo de liquidación", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedType == "PARTIAL",
+                        onClick = { selectedType = "PARTIAL"; onClearError() },
+                        label = { Text("Liquidación parcial") },
+                        modifier = Modifier.testTag("partial_liquidation_option")
+                    )
+                    FilterChip(
+                        selected = selectedType == "TOTAL",
+                        onClick = { selectedType = "TOTAL"; onClearError() },
+                        label = { Text("Liquidación total") },
+                        modifier = Modifier.testTag("total_liquidation_option")
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFFFF3E0),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            "Saldo pendiente de entregar",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE65100)
+                        )
+                        Text(
+                            currencyFormat.format(amountToDeliver),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFE65100),
+                            modifier = Modifier.testTag("cash_pending_to_deliver")
+                        )
+                        if (selectedType == "PARTIAL") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = partialAmountText,
+                                onValueChange = { partialAmountText = it; onClearError() },
+                                label = { Text("Monto que vas a entregar") },
+                                prefix = { Text("$ ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth().testTag("partial_liquidation_amount")
+                            )
+                            if (validPartialAmount) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    "Saldo pendiente después de esta entrega: ${currencyFormat.format((amountToDeliver - partialAmount!!).coerceAtLeast(0.0))}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE65100),
+                                    modifier = Modifier.testTag("cash_pending_after_partial")
+                                )
+                            }
+                        } else {
+                            Text(
+                                "Se registrará y entregará todo este saldo; luego se cerrará el ciclo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -318,6 +408,32 @@ fun LiquidationDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                if (liquidationRecords.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Entregas registradas en este ciclo", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    liquidationRecords.forEach { record ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${if (record.type == "PARTIAL") "Parcial" else "Total"} · ${dateFormat.format(Date(record.timestamp))}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(currencyFormat.format(record.amount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 5.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total entregado", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(currencyFormat.format(deliveredAmount), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 // Export buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -349,7 +465,7 @@ fun LiquidationDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notas de cierre / arqueo de caja (opcional)") },
+                    label = { Text("Notas de esta entrega (opcional)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -374,7 +490,10 @@ fun LiquidationDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Al dar OK, el registro actual se liquidará, se guardará en el historial y la pantalla se limpiará automáticamente a $0.00 para empezar un nuevo ciclo de trabajo.",
+                            text = if (selectedType == "PARTIAL")
+                                "La liquidación parcial guardará este monto y mantendrá abierto el ciclo. El saldo restante seguirá pendiente de entregar."
+                            else
+                                "La liquidación total guardará el monto pendiente, cerrará el ciclo y abrirá uno nuevo.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -397,10 +516,14 @@ fun LiquidationDialog(
                     }
 
                     Button(
-                        onClick = { onConfirmLiquidation(notes) },
+                        onClick = {
+                            val amount = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
+                            onConfirmLiquidation(selectedType, amount, notes)
+                        },
                         modifier = Modifier
                             .weight(1.4f)
                             .testTag("confirm_liquidation_ok_button"),
+                        enabled = selectedType == "TOTAL" || validPartialAmount,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary
@@ -408,7 +531,7 @@ fun LiquidationDialog(
                     ) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("OK (Cerrar y Limpiar)", fontWeight = FontWeight.Bold)
+                        Text(if (selectedType == "TOTAL") "Liquidar todo" else "Registrar parcial", fontWeight = FontWeight.Bold)
                     }
                 }
             }

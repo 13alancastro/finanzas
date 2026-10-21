@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.ClientRecord
+import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.HelperProfile
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import com.example.data.repository.AccountingRepository
@@ -61,6 +63,16 @@ class AccountingViewModel(
             } else {
                 flowOf(emptyList())
             }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val cashLiquidations: StateFlow<List<CashLiquidationRecord>> = activeAccount
+        .flatMapLatest { account ->
+            if (account != null) repository.getCashLiquidationsFlow(account.id) else flowOf(emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val helperProfiles: StateFlow<List<HelperProfile>> = activeAccount
+        .flatMapLatest { account ->
+            if (account != null) repository.getHelperProfilesFlow(account.id) else flowOf(emptyList())
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val availableProducts: StateFlow<List<com.example.data.model.ProductItem>> = activeAccount
@@ -144,6 +156,18 @@ class AccountingViewModel(
     private val _isLiquidationOpen = MutableStateFlow(false)
     val isLiquidationOpen = _isLiquidationOpen.asStateFlow()
 
+    private val _liquidationError = MutableStateFlow<String?>(null)
+    val liquidationError = _liquidationError.asStateFlow()
+
+    private val _isHelpersDialogOpen = MutableStateFlow(false)
+    val isHelpersDialogOpen = _isHelpersDialogOpen.asStateFlow()
+
+    private val _helperError = MutableStateFlow<String?>(null)
+    val helperError = _helperError.asStateFlow()
+
+    private val _liquidationSuccessMessage = MutableStateFlow<String?>(null)
+    val liquidationSuccessMessage = _liquidationSuccessMessage.asStateFlow()
+
     private val _isAccountSwitchOpen = MutableStateFlow(false)
     val isAccountSwitchOpen = _isAccountSwitchOpen.asStateFlow()
 
@@ -198,11 +222,58 @@ class AccountingViewModel(
     }
 
     fun openLiquidationDialog() {
+        _liquidationError.value = null
         _isLiquidationOpen.value = true
     }
 
     fun closeLiquidationDialog() {
         _isLiquidationOpen.value = false
+        _liquidationError.value = null
+    }
+
+    fun clearLiquidationError() {
+        _liquidationError.value = null
+    }
+
+    fun clearLiquidationSuccessMessage() {
+        _liquidationSuccessMessage.value = null
+    }
+
+    fun openHelpersDialog() {
+        _helperError.value = null
+        _isHelpersDialogOpen.value = true
+    }
+
+    fun closeHelpersDialog() {
+        _isHelpersDialogOpen.value = false
+        _helperError.value = null
+    }
+
+    fun clearHelperError() {
+        _helperError.value = null
+    }
+
+    fun createHelperProfile(name: String) {
+        val account = activeAccount.value ?: return
+        viewModelScope.launch {
+            try {
+                repository.createHelperProfile(account.id, name)
+                _helperError.value = null
+            } catch (error: IllegalArgumentException) {
+                _helperError.value = error.message ?: "No se pudo crear el perfil"
+            }
+        }
+    }
+
+    fun addHelperContribution(profileId: Long, amount: Double) {
+        viewModelScope.launch {
+            try {
+                repository.addHelperContribution(profileId, amount)
+                _helperError.value = null
+            } catch (error: IllegalArgumentException) {
+                _helperError.value = error.message ?: "No se pudo guardar el monto"
+            }
+        }
     }
 
     fun openAccountSwitchDialog() {
@@ -369,14 +440,24 @@ class AccountingViewModel(
         }
     }
 
-    fun confirmLiquidation(notes: String = "") {
+    fun confirmLiquidation(type: String, amount: Double, notes: String = "") {
         val cycle = activeCycle.value ?: return
+        val account = activeAccount.value ?: return
         viewModelScope.launch {
-            val liquidated = repository.liquidateCycle(cycle.id, notes)
-            _lastLiquidatedCycle.value = liquidated
-            closeLiquidationDialog()
-            _searchQuery.value = ""
-            _clientFilter.value = ClientFilter.ALL
+            try {
+                val closedCycle = repository.recordLiquidation(cycle.id, account.id, type, amount, notes)
+                if (closedCycle != null) {
+                    _lastLiquidatedCycle.value = closedCycle
+                    _searchQuery.value = ""
+                    _clientFilter.value = ClientFilter.ALL
+                    _liquidationSuccessMessage.value = "Liquidación total registrada. El ciclo se cerró correctamente."
+                } else {
+                    _liquidationSuccessMessage.value = "Liquidación parcial registrada. El ciclo sigue abierto."
+                }
+                closeLiquidationDialog()
+            } catch (error: IllegalArgumentException) {
+                _liquidationError.value = error.message ?: "No se pudo registrar la liquidación"
+            }
         }
     }
 
