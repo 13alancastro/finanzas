@@ -10,9 +10,11 @@ import com.example.data.dao.AccountDao
 import com.example.data.dao.CashLiquidationDao
 import com.example.data.dao.ClientDao
 import com.example.data.dao.CycleDao
+import com.example.data.dao.DailyCollectionDao
 import com.example.data.dao.HelperDao
 import com.example.data.dao.ProductDao
 import com.example.data.model.CashLiquidationRecord
+import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.ClientRecord
 import com.example.data.model.HelperContribution
 import com.example.data.model.HelperProfile
@@ -31,9 +33,10 @@ import kotlinx.coroutines.launch
         ProductItem::class,
         CashLiquidationRecord::class,
         HelperProfile::class,
-        HelperContribution::class
+        HelperContribution::class,
+        DailyCollectionRecord::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,6 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
     abstract fun cashLiquidationDao(): CashLiquidationDao
     abstract fun helperDao(): HelperDao
+    abstract fun dailyCollectionDao(): DailyCollectionDao
 
     companion object {
         @Volatile
@@ -81,6 +85,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `daily_collection_records` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userAccountId` INTEGER NOT NULL,
+                        `cycleId` INTEGER NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `totalCollected` REAL NOT NULL,
+                        `clientCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )""".trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_daily_collection_records_userAccountId_dateKey` ON `daily_collection_records` (`userAccountId`, `dateKey`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -89,6 +112,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "misaldo_database.db"
                 )
                     .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

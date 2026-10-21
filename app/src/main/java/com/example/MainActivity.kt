@@ -161,6 +161,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val liquidationError by viewModel.liquidationError.collectAsState()
     val liquidationSuccessMessage by viewModel.liquidationSuccessMessage.collectAsState()
     val cashLiquidations by viewModel.cashLiquidations.collectAsState()
+    val dailyCollections by viewModel.dailyCollections.collectAsState()
+    val dailyCollectionMessage by viewModel.dailyCollectionMessage.collectAsState()
     val helperProfiles by viewModel.helperProfiles.collectAsState()
     val isHelpersDialogOpen by viewModel.isHelpersDialogOpen.collectAsState()
     val helperError by viewModel.helperError.collectAsState()
@@ -194,6 +196,13 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         liquidationSuccessMessage?.let { message ->
             snackbarHostState.showSnackbar(message)
             viewModel.clearLiquidationSuccessMessage()
+        }
+    }
+
+    LaunchedEffect(dailyCollectionMessage) {
+        dailyCollectionMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearDailyCollectionMessage()
         }
     }
 
@@ -408,6 +417,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     availableProductsCount = availableProductsCount,
                     onAddClientClick = { viewModel.openAddClientDialog() },
                     onLiquidateClick = { viewModel.openLiquidationDialog() },
+                    onFinishDayClick = { viewModel.finishDay() },
                     onHelpersClick = { viewModel.openHelpersDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
@@ -700,6 +710,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         HistoryDialog(
             cycles = allCycles,
             liquidationRecords = cashLiquidations,
+            dailyCollections = dailyCollections,
             onDismiss = { viewModel.closeHistoryDialog() },
             onExportPdf = { cycle -> viewModel.exportHistoricalCyclePdf(context, cycle) },
             onExportCsv = { cycle -> viewModel.exportHistoricalCycleCsv(context, cycle) }

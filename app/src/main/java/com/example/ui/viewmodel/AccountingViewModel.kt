@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.ClientRecord
 import com.example.data.model.CashLiquidationRecord
+import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperProfile
 import com.example.data.model.UserAccount
@@ -27,6 +28,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class ClientFilter {
     ALL,
@@ -73,6 +77,11 @@ class AccountingViewModel(
     val helperProfiles: StateFlow<List<HelperProfile>> = activeAccount
         .flatMapLatest { account ->
             if (account != null) repository.getHelperProfilesFlow(account.id) else flowOf(emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val dailyCollections: StateFlow<List<DailyCollectionRecord>> = activeAccount
+        .flatMapLatest { account ->
+            if (account != null) repository.getDailyCollectionsFlow(account.id) else flowOf(emptyList())
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val availableProducts: StateFlow<List<com.example.data.model.ProductItem>> = activeAccount
@@ -168,6 +177,9 @@ class AccountingViewModel(
     private val _liquidationSuccessMessage = MutableStateFlow<String?>(null)
     val liquidationSuccessMessage = _liquidationSuccessMessage.asStateFlow()
 
+    private val _dailyCollectionMessage = MutableStateFlow<String?>(null)
+    val dailyCollectionMessage = _dailyCollectionMessage.asStateFlow()
+
     private val _isAccountSwitchOpen = MutableStateFlow(false)
     val isAccountSwitchOpen = _isAccountSwitchOpen.asStateFlow()
 
@@ -237,6 +249,33 @@ class AccountingViewModel(
 
     fun clearLiquidationSuccessMessage() {
         _liquidationSuccessMessage.value = null
+    }
+
+    fun clearDailyCollectionMessage() {
+        _dailyCollectionMessage.value = null
+    }
+
+    fun finishDay() {
+        val account = activeAccount.value ?: return
+        val cycle = activeCycle.value ?: run {
+            _dailyCollectionMessage.value = "No hay una jornada activa para guardar."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val (record, saved) = repository.finishDay(account.id, cycle.id, dateKey)
+                val formattedTotal = java.text.NumberFormat.getCurrencyInstance(Locale.US)
+                    .format(record.totalCollected)
+                _dailyCollectionMessage.value = if (saved) {
+                    "Cierre del día guardado: $formattedTotal recaudados."
+                } else {
+                    "El cierre de hoy ya estaba guardado: $formattedTotal."
+                }
+            } catch (error: Exception) {
+                _dailyCollectionMessage.value = error.message ?: "No se pudo guardar el cierre del día."
+            }
+        }
     }
 
     fun openHelpersDialog() {

@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.database.AppDatabase
 import com.example.data.model.CashLiquidationRecord
+import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperContribution
@@ -21,6 +22,7 @@ class AccountingRepository(private val database: AppDatabase) {
     private val clientDao = database.clientDao()
     private val cashLiquidationDao = database.cashLiquidationDao()
     private val helperDao = database.helperDao()
+    private val dailyCollectionDao = database.dailyCollectionDao()
 
     val allAccounts: Flow<List<UserAccount>> = accountDao.getAllAccounts()
     val activeAccount: Flow<UserAccount?> = accountDao.getActiveAccountFlow()
@@ -133,6 +135,34 @@ class AccountingRepository(private val database: AppDatabase) {
     fun getCashLiquidationsFlow(accountId: Long) = cashLiquidationDao.getForAccountFlow(accountId)
 
     fun getHelperProfilesFlow(accountId: Long) = helperDao.getProfilesForAccountFlow(accountId)
+
+    fun getDailyCollectionsFlow(accountId: Long) = dailyCollectionDao.getForAccountFlow(accountId)
+
+    suspend fun finishDay(accountId: Long, cycleId: Long, dateKey: String): Pair<DailyCollectionRecord, Boolean> {
+        return withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val cycle = cycleDao.getCycleById(cycleId)
+                    ?: throw IllegalStateException("No se encontró la jornada activa")
+                require(cycle.userAccountId == accountId && cycle.status == "ACTIVE") {
+                    "No hay una jornada activa para guardar"
+                }
+                dailyCollectionDao.getForDate(accountId, dateKey)?.let { return@withTransaction it to false }
+                val clients = clientDao.getClientsForCycle(cycleId)
+                val record = DailyCollectionRecord(
+                    userAccountId = accountId,
+                    cycleId = cycleId,
+                    dateKey = dateKey,
+                    totalCollected = clients.sumOf { it.amountPaid },
+                    clientCount = clients.size
+                )
+                val insertedId = dailyCollectionDao.insert(record)
+                val saved = if (insertedId == -1L) {
+                    dailyCollectionDao.getForDate(accountId, dateKey) ?: record
+                } else record.copy(id = insertedId)
+                saved to (insertedId != -1L)
+            }
+        }
+    }
 
     suspend fun createHelperProfile(accountId: Long, name: String): Long {
         val normalizedName = name.trim()

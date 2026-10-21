@@ -42,6 +42,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.WorkCycle
 import com.example.data.model.CashLiquidationRecord
+import com.example.data.model.DailyCollectionRecord
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -51,12 +52,14 @@ import java.util.Locale
 fun HistoryDialog(
     cycles: List<WorkCycle>,
     liquidationRecords: List<CashLiquidationRecord>,
+    dailyCollections: List<DailyCollectionRecord>,
     onDismiss: () -> Unit,
     onExportPdf: (WorkCycle) -> Unit,
     onExportCsv: (WorkCycle) -> Unit
 ) {
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.US) }
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+    val dayFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
 
     val liquidatedCycles = remember(cycles) {
         cycles.filter { it.status == "LIQUIDATED" }
@@ -122,6 +125,43 @@ fun HistoryDialog(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                if (dailyCollections.isNotEmpty()) {
+                    Text("Recaudo diario", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            dailyCollections.take(10).forEachIndexed { index, record ->
+                                val shownDate = runCatching {
+                                    dayFormat.format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(record.dateKey) ?: Date())
+                                }.getOrDefault(record.dateKey)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(shownDate, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                                        Text("${record.clientCount} clientes · ${cycles.firstOrNull { it.id == record.cycleId }?.title ?: "Jornada"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(currencyFormat.format(record.totalCollected), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (index < dailyCollections.take(10).lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Total de días guardados", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text(currencyFormat.format(dailyCollections.sumOf { it.totalCollected }), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 if (liquidationRecords.isNotEmpty()) {
                     Text("Registro de dinero entregado", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

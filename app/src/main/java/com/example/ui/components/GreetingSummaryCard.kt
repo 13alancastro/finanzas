@@ -63,6 +63,7 @@ fun GreetingSummaryCard(
     availableProductsCount: Int,
     onAddClientClick: () -> Unit,
     onLiquidateClick: () -> Unit,
+    onFinishDayClick: () -> Unit,
     onHelpersClick: () -> Unit,
     onProductsClick: () -> Unit,
     onExportPdfClick: () -> Unit,
@@ -307,6 +308,21 @@ fun GreetingSummaryCard(
                 Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Añadir ayudantes (hasta 5)", fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = onFinishDayClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .testTag("finish_day_button"),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Terminar el día", fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
