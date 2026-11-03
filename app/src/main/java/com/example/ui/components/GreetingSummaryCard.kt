@@ -307,7 +307,7 @@ fun GreetingSummaryCard(
             ) {
                 Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Añadir ayudantes (hasta 5)", fontWeight = FontWeight.SemiBold)
+                Text("Perfiles de ayudantes", fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -316,13 +316,13 @@ fun GreetingSummaryCard(
                 onClick = onFinishDayClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
+                    .height(44.dp)
                     .testTag("finish_day_button"),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Terminar el día", fontWeight = FontWeight.SemiBold)
+                Text("Terminar ruta", fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))

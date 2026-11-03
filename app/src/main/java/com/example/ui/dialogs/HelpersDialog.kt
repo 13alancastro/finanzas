@@ -1,5 +1,6 @@
 package com.example.ui.dialogs
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,21 +13,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -40,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.HelperProfile
@@ -52,6 +63,9 @@ fun HelpersDialog(
     errorMessage: String?,
     onDismiss: () -> Unit,
     onCreateProfile: (String) -> Unit,
+    onUpdateProfileName: (profileId: Long, newName: String) -> Unit,
+    onUpdateProfileBalance: (profileId: Long, newBalance: Double) -> Unit,
+    onDeleteProfile: (profileId: Long) -> Unit,
     onAddMoney: (profileId: Long, amount: Double) -> Unit,
     onClearError: () -> Unit
 ) {
@@ -64,7 +78,7 @@ fun HelpersDialog(
         Card(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .heightIn(max = 720.dp)
+                .heightIn(max = 740.dp)
                 .testTag("helpers_dialog"),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -75,83 +89,141 @@ fun HelpersDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Group,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text("Ayudantes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Aportes independientes de las cuentas de clientes",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Group,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                "Perfiles de Ayudantes",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Crea, modifica datos o saldo, o elimina perfiles",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Cerrar")
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("Perfiles: ${profiles.size} de 5", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(14.dp))
 
-                if (profiles.size < 5) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it; onClearError() },
-                        label = { Text("Nombre del ayudante") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                        modifier = Modifier.fillMaxWidth().testTag("helper_name_input")
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            onCreateProfile(newName.trim())
-                            newName = ""
-                        },
-                        enabled = newName.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().testTag("create_helper_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Crear perfil")
+                // Create profile box
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            "Crear nuevo perfil",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it; onClearError() },
+                            placeholder = { Text("Nombre del ayudante") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("helper_name_input")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                onCreateProfile(newName.trim())
+                                newName = ""
+                            },
+                            enabled = newName.isNotBlank(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("create_helper_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Guardar Perfil")
+                        }
                     }
                 }
 
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Perfiles activos (${profiles.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(10.dp))
 
                 if (profiles.isEmpty()) {
                     Text(
-                        "Todavía no hay ayudantes. Crea un perfil para empezar a registrar sus entregas.",
+                        "No hay perfiles creados actualmente. Puedes crear los perfiles que desees arriba.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                        modifier = Modifier.padding(vertical = 12.dp)
                     )
                 } else {
                     profiles.forEach { profile ->
                         key(profile.id) {
                             HelperProfileCard(
                                 profile = profile,
+                                onUpdateName = { newNameVal -> onUpdateProfileName(profile.id, newNameVal) },
+                                onUpdateBalance = { newBal -> onUpdateProfileBalance(profile.id, newBal) },
+                                onDelete = { onDeleteProfile(profile.id) },
                                 onAddMoney = { amount -> onAddMoney(profile.id, amount) },
                                 onClearError = onClearError
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
                 }
 
-                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                    Text("Cerrar")
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cerrar ventana")
                 }
             }
         }
@@ -161,49 +233,315 @@ fun HelpersDialog(
 @Composable
 private fun HelperProfileCard(
     profile: HelperProfile,
+    onUpdateName: (String) -> Unit,
+    onUpdateBalance: (Double) -> Unit,
+    onDelete: () -> Unit,
     onAddMoney: (Double) -> Unit,
     onClearError: () -> Unit
 ) {
     val currency = remember { NumberFormat.getCurrencyInstance(Locale.US) }
-    var amountText by remember(profile.id) { mutableStateOf("") }
-    val amount = amountText.replace(',', '.').toDoubleOrNull()
+    var amountToAddText by remember(profile.id) { mutableStateOf("") }
+    val parsedAmountToAdd = amountToAddText.replace(',', '.').toDoubleOrNull()
+
+    var isEditingName by remember { mutableStateOf(false) }
+    var editedName by remember(profile.name) { mutableStateOf(profile.name) }
+
+    var isModifyingBalance by remember { mutableStateOf(false) }
+    var editedBalanceText by remember(profile.totalReceived) {
+        mutableStateOf(String.format(Locale.US, "%.2f", profile.totalReceived))
+    }
+    val parsedEditedBalance = editedBalanceText.replace(',', '.').toDoubleOrNull()
+
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text(profile.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                "Total entregado: ${currency.format(profile.totalReceived)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
-            )
+            // Header Row: Name & Action Icons (Edit name & Delete profile)
+            if (!isEditingName) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(6.dp)
+                                    .size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Row {
+                        IconButton(
+                            onClick = {
+                                editedName = profile.name
+                                isEditingName = true
+                                onClearError()
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Modificar nombre",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                showDeleteConfirm = true
+                                onClearError()
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Eliminar perfil",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Editing Name mode
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Cambiar nombre del perfil",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { isEditingName = false }) {
+                            Text("Cancelar")
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Button(
+                            onClick = {
+                                if (editedName.isNotBlank()) {
+                                    onUpdateName(editedName.trim())
+                                    isEditingName = false
+                                }
+                            },
+                            enabled = editedName.isNotBlank()
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Guardar nombre")
+                        }
+                    }
+                }
+            }
+
+            // Delete confirmation banner
+            AnimatedVisibility(visible = showDeleteConfirm) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            "¿Eliminar el perfil '${profile.name}'?",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showDeleteConfirm = false }) {
+                                Text("Cancelar", color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Button(
+                                onClick = {
+                                    onDelete()
+                                    showDeleteConfirm = false
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text("Eliminar")
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it; onClearError() },
-                label = { Text("Dinero entregado") },
-                prefix = { Text("$ ") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth().testTag("helper_amount_${profile.id}")
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = {
-                    amount?.let(onAddMoney)
-                    amountText = ""
-                },
-                enabled = amount != null && amount > 0.0,
-                modifier = Modifier.fillMaxWidth().testTag("add_helper_money_${profile.id}")
+
+            // Total Balance Display & "Modificar Saldo" button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Default.Payments, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Añadir dinero")
+                Column {
+                    Text(
+                        "Saldo acumulado:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        currency.format(profile.totalReceived),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        editedBalanceText = String.format(Locale.US, "%.2f", profile.totalReceived)
+                        isModifyingBalance = !isModifyingBalance
+                        onClearError()
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        if (isModifyingBalance) "Ocultar" else "Modificar saldo",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Inline form to modify the total balance if a mistake was made
+            AnimatedVisibility(visible = isModifyingBalance) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            "Corregir / Modificar saldo del perfil:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = editedBalanceText,
+                            onValueChange = { editedBalanceText = it },
+                            label = { Text("Nuevo saldo total") },
+                            prefix = { Text("$ ") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { isModifyingBalance = false }) {
+                                Text("Cancelar")
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Button(
+                                onClick = {
+                                    parsedEditedBalance?.let {
+                                        onUpdateBalance(it)
+                                        isModifyingBalance = false
+                                    }
+                                },
+                                enabled = parsedEditedBalance != null && parsedEditedBalance >= 0.0
+                            ) {
+                                Text("Guardar saldo")
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Quick "Añadir dinero" section
+            Text(
+                "Añadir dinero entregado:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = amountToAddText,
+                    onValueChange = { amountToAddText = it; onClearError() },
+                    placeholder = { Text("Monto a sumar") },
+                    prefix = { Text("$ ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .testTag("helper_amount_${profile.id}")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        parsedAmountToAdd?.let(onAddMoney)
+                        amountToAddText = ""
+                    },
+                    enabled = parsedAmountToAdd != null && parsedAmountToAdd > 0.0,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("add_helper_money_${profile.id}")
+                ) {
+                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Añadir", fontSize = 13.sp)
+                }
             }
         }
     }

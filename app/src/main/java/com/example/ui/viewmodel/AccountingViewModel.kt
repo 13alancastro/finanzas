@@ -255,27 +255,26 @@ class AccountingViewModel(
         _dailyCollectionMessage.value = null
     }
 
-    fun finishDay() {
+    fun finishRoute() {
         val account = activeAccount.value ?: return
         val cycle = activeCycle.value ?: run {
-            _dailyCollectionMessage.value = "No hay una jornada activa para guardar."
+            _dailyCollectionMessage.value = "No hay una jornada activa para terminar."
             return
         }
         viewModelScope.launch {
             try {
-                val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                val (record, saved) = repository.finishDay(account.id, cycle.id, dateKey)
+                val record = repository.finishRoute(account.id, cycle.id)
                 val formattedTotal = java.text.NumberFormat.getCurrencyInstance(Locale.US)
                     .format(record.totalCollected)
-                _dailyCollectionMessage.value = if (saved) {
-                    "Cierre del día guardado: $formattedTotal recaudados."
-                } else {
-                    "El cierre de hoy ya estaba guardado: $formattedTotal."
-                }
+                _dailyCollectionMessage.value = "Ruta terminada con éxito: $formattedTotal recaudados. Historial guardado y perfiles reiniciados en cero."
             } catch (error: Exception) {
-                _dailyCollectionMessage.value = error.message ?: "No se pudo guardar el cierre del día."
+                _dailyCollectionMessage.value = error.message ?: "No se pudo terminar la ruta."
             }
         }
+    }
+
+    fun finishDay() {
+        finishRoute()
     }
 
     fun openHelpersDialog() {
@@ -300,6 +299,39 @@ class AccountingViewModel(
                 _helperError.value = null
             } catch (error: IllegalArgumentException) {
                 _helperError.value = error.message ?: "No se pudo crear el perfil"
+            }
+        }
+    }
+
+    fun updateHelperProfileName(profileId: Long, newName: String) {
+        viewModelScope.launch {
+            try {
+                repository.updateHelperProfileName(profileId, newName)
+                _helperError.value = null
+            } catch (error: IllegalArgumentException) {
+                _helperError.value = error.message ?: "No se pudo actualizar el nombre"
+            }
+        }
+    }
+
+    fun updateHelperProfileBalance(profileId: Long, newBalance: Double) {
+        viewModelScope.launch {
+            try {
+                repository.updateHelperProfileBalance(profileId, newBalance)
+                _helperError.value = null
+            } catch (error: IllegalArgumentException) {
+                _helperError.value = error.message ?: "No se pudo modificar el saldo"
+            }
+        }
+    }
+
+    fun deleteHelperProfile(profileId: Long) {
+        viewModelScope.launch {
+            try {
+                repository.deleteHelperProfile(profileId)
+                _helperError.value = null
+            } catch (error: Exception) {
+                _helperError.value = error.message ?: "No se pudo eliminar el perfil"
             }
         }
     }

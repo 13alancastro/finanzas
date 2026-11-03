@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,11 +59,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -170,6 +174,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val isHistoryOpen by viewModel.isHistoryOpen.collectAsState()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
     val lastLiquidatedCycle by viewModel.lastLiquidatedCycle.collectAsState()
+    var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
 
     // Calculated metrics
     val totalCollected = remember(rawCycleClients) { rawCycleClients.sumOf { it.amountPaid } }
@@ -417,7 +422,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     availableProductsCount = availableProductsCount,
                     onAddClientClick = { viewModel.openAddClientDialog() },
                     onLiquidateClick = { viewModel.openLiquidationDialog() },
-                    onFinishDayClick = { viewModel.finishDay() },
+                    onFinishDayClick = { showFinishRouteConfirm = true },
                     onHelpersClick = { viewModel.openHelpersDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
@@ -691,8 +696,51 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             errorMessage = helperError,
             onDismiss = { viewModel.closeHelpersDialog() },
             onCreateProfile = { name -> viewModel.createHelperProfile(name) },
+            onUpdateProfileName = { id, name -> viewModel.updateHelperProfileName(id, name) },
+            onUpdateProfileBalance = { id, balance -> viewModel.updateHelperProfileBalance(id, balance) },
+            onDeleteProfile = { id -> viewModel.deleteHelperProfile(id) },
             onAddMoney = { profileId, amount -> viewModel.addHelperContribution(profileId, amount) },
             onClearError = { viewModel.clearHelperError() }
+        )
+    }
+
+    if (showFinishRouteConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showFinishRouteConfirm = false },
+            title = {
+                Text("¿Terminar Ruta y Cerrar Día?", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column {
+                    Text("Se registrará en el historial de cierres:")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("• Dinero recaudado de tus clientes: ${currencyFormat.format(totalCollected)}")
+                    Text("• Productos disponibles vendidos: ${soldProducts.size} unidad(es)")
+                    val helpersTotal = helperProfiles.sumOf { it.totalReceived }
+                    Text("• Dinero recaudado por ayudantes: ${currencyFormat.format(helpersTotal)}")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Al confirmar, los perfiles de los ayudantes se eliminarán y los valores quedarán en cero para la próxima ruta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.finishRoute()
+                        showFinishRouteConfirm = false
+                    }
+                ) {
+                    Text("Terminar ruta")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showFinishRouteConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 

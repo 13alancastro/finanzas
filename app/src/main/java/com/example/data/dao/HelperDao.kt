@@ -12,6 +12,9 @@ interface HelperDao {
     @Query("SELECT * FROM helper_profiles WHERE userAccountId = :accountId ORDER BY createdAt, id")
     fun getProfilesForAccountFlow(accountId: Long): Flow<List<HelperProfile>>
 
+    @Query("SELECT * FROM helper_profiles WHERE userAccountId = :accountId ORDER BY createdAt, id")
+    suspend fun getProfilesForAccount(accountId: Long): List<HelperProfile>
+
     @Query("SELECT COUNT(*) FROM helper_profiles WHERE userAccountId = :accountId")
     suspend fun countProfilesForAccount(accountId: Long): Int
 
@@ -24,4 +27,24 @@ interface HelperDao {
     @Query("UPDATE helper_profiles SET totalReceived = totalReceived + :amount WHERE id = :profileId")
     suspend fun addToTotal(profileId: Long, amount: Double)
 
+    @Query("UPDATE helper_profiles SET name = :name WHERE id = :profileId")
+    suspend fun updateProfileName(profileId: Long, name: String)
+
+    @Query("UPDATE helper_profiles SET totalReceived = :newBalance WHERE id = :profileId")
+    suspend fun updateProfileBalance(profileId: Long, newBalance: Double)
+
+    @Query("DELETE FROM helper_profiles WHERE id = :profileId")
+    suspend fun deleteProfile(profileId: Long)
+
+    @Query("DELETE FROM helper_contributions WHERE helperProfileId = :profileId")
+    suspend fun deleteContributionsForProfile(profileId: Long)
+
+    @Query("DELETE FROM helper_profiles WHERE userAccountId = :accountId")
+    suspend fun deleteAllProfilesForAccount(accountId: Long)
+
+    @Query("DELETE FROM helper_contributions WHERE helperProfileId IN (SELECT id FROM helper_profiles WHERE userAccountId = :accountId)")
+    suspend fun deleteAllContributionsForAccount(accountId: Long)
+
+    @Query("UPDATE helper_profiles SET totalReceived = 0.0 WHERE userAccountId = :accountId")
+    suspend fun resetAllBalancesForAccount(accountId: Long)
 }

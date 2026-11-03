@@ -17,6 +17,9 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE userAccountId = :accountId AND isSold = 1 ORDER BY soldTimestamp DESC")
     fun getSoldProductsFlow(accountId: Long): Flow<List<ProductItem>>
 
+    @Query("SELECT * FROM products WHERE userAccountId = :accountId AND isSold = 1 ORDER BY soldTimestamp DESC")
+    suspend fun getSoldProductsForAccount(accountId: Long): List<ProductItem>
+
     @Query("SELECT * FROM products WHERE userAccountId = :accountId ORDER BY isSold ASC, id DESC")
     fun getAllProductsFlow(accountId: Long): Flow<List<ProductItem>>
 
@@ -37,4 +40,7 @@ interface ProductDao {
 
     @Delete
     suspend fun deleteProduct(product: ProductItem)
+
+    @Query("DELETE FROM products WHERE userAccountId = :accountId AND isSold = 1")
+    suspend fun deleteSoldProductsForAccount(accountId: Long)
 }

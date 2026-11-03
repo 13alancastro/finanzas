@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class AccountingRepository(private val database: AppDatabase) {
     private val accountDao = database.accountDao()
@@ -138,41 +141,110 @@ class AccountingRepository(private val database: AppDatabase) {
 
     fun getDailyCollectionsFlow(accountId: Long) = dailyCollectionDao.getForAccountFlow(accountId)
 
-    suspend fun finishDay(accountId: Long, cycleId: Long, dateKey: String): Pair<DailyCollectionRecord, Boolean> {
+    suspend fun finishRoute(accountId: Long, cycleId: Long): DailyCollectionRecord {
         return withContext(Dispatchers.IO) {
             database.withTransaction {
                 val cycle = cycleDao.getCycleById(cycleId)
                     ?: throw IllegalStateException("No se encontró la jornada activa")
-                require(cycle.userAccountId == accountId && cycle.status == "ACTIVE") {
-                    "No hay una jornada activa para guardar"
+                require(cycle.userAccountId == accountId) {
+                    "La jornada no pertenece a esta cuenta"
                 }
-                dailyCollectionDao.getForDate(accountId, dateKey)?.let { return@withTransaction it to false }
+
+                // 1. Dinero que yo recogí (clientes de la ruta)
                 val clients = clientDao.getClientsForCycle(cycleId)
+                val myCollected = clients.sumOf { it.amountPaid }
+
+                // 2. Productos disponibles que vendí
+                val soldProducts = productDao.getSoldProductsForAccount(accountId)
+                val soldCount = soldProducts.size
+                val soldAmount = soldProducts.sumOf { it.price }
+                val soldSummary = if (soldProducts.isNotEmpty()) {
+                    soldProducts.joinToString(", ") { "${it.name} ($${String.format(java.util.Locale.US, "%.2f", it.price)})" }
+                } else {
+                    "Ninguno"
+                }
+
+                // 3. Dinero que cada ayudante recaudó
+                val helperProfiles = helperDao.getProfilesForAccount(accountId)
+                val helpersCollected = helperProfiles.sumOf { it.totalReceived }
+                val helpersSummary = if (helperProfiles.isNotEmpty()) {
+                    helperProfiles.joinToString("; ") { "${it.name}: $${String.format(java.util.Locale.US, "%.2f", it.totalReceived)}" }
+                } else {
+                    "Sin ayudantes registrados"
+                }
+
+                // Gran Total recaudado en la ruta
+                val grandTotal = myCollected + helpersCollected + soldAmount
+
+                val dateKey = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+
                 val record = DailyCollectionRecord(
                     userAccountId = accountId,
                     cycleId = cycleId,
                     dateKey = dateKey,
-                    totalCollected = clients.sumOf { it.amountPaid },
-                    clientCount = clients.size
+                    totalCollected = grandTotal,
+                    clientCount = clients.size,
+                    myCollectedAmount = myCollected,
+                    productsSoldCount = soldCount,
+                    productsSoldAmount = soldAmount,
+                    productsSoldSummary = soldSummary,
+                    helpersCollectedAmount = helpersCollected,
+                    helpersSummary = helpersSummary,
+                    createdAt = System.currentTimeMillis()
                 )
+
                 val insertedId = dailyCollectionDao.insert(record)
-                val saved = if (insertedId == -1L) {
-                    dailyCollectionDao.getForDate(accountId, dateKey) ?: record
-                } else record.copy(id = insertedId)
-                saved to (insertedId != -1L)
+
+                // 4. Luego de dar clic en terminar ruta: los perfiles se eliminan y valores quedan en cero
+                helperDao.deleteAllContributionsForAccount(accountId)
+                helperDao.deleteAllProfilesForAccount(accountId)
+
+                // Limpiar productos marcados como vendidos para la siguiente ruta
+                productDao.deleteSoldProductsForAccount(accountId)
+
+                record.copy(id = insertedId)
             }
         }
+    }
+
+    suspend fun finishDay(accountId: Long, cycleId: Long, dateKey: String): Pair<DailyCollectionRecord, Boolean> {
+        val record = finishRoute(accountId, cycleId)
+        return record to true
     }
 
     suspend fun createHelperProfile(accountId: Long, name: String): Long {
         val normalizedName = name.trim()
         require(normalizedName.isNotEmpty()) { "Escribe el nombre del ayudante" }
         return withContext(Dispatchers.IO) {
+            helperDao.insertProfile(HelperProfile(userAccountId = accountId, name = normalizedName))
+        }
+    }
+
+    suspend fun updateHelperProfileName(profileId: Long, newName: String) {
+        val normalizedName = newName.trim()
+        require(normalizedName.isNotEmpty()) { "El nombre no puede estar vacío" }
+        withContext(Dispatchers.IO) {
+            helperDao.updateProfileName(profileId, normalizedName)
+        }
+    }
+
+    suspend fun updateHelperProfileBalance(profileId: Long, newBalance: Double) {
+        require(newBalance >= 0.0) { "El saldo no puede ser negativo" }
+        withContext(Dispatchers.IO) {
             database.withTransaction {
-                require(helperDao.countProfilesForAccount(accountId) < 5) {
-                    "Solo puedes crear hasta 5 perfiles de ayudantes"
-                }
-                helperDao.insertProfile(HelperProfile(userAccountId = accountId, name = normalizedName))
+                helperDao.updateProfileBalance(profileId, newBalance)
+                helperDao.insertContribution(
+                    HelperContribution(helperProfileId = profileId, amount = newBalance, timestamp = System.currentTimeMillis())
+                )
+            }
+        }
+    }
+
+    suspend fun deleteHelperProfile(profileId: Long) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                helperDao.deleteContributionsForProfile(profileId)
+                helperDao.deleteProfile(profileId)
             }
         }
     }

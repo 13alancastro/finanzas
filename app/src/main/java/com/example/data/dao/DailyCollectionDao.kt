@@ -9,12 +9,12 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DailyCollectionDao {
-    @Query("SELECT * FROM daily_collection_records WHERE userAccountId = :accountId ORDER BY dateKey DESC")
+    @Query("SELECT * FROM daily_collection_records WHERE userAccountId = :accountId ORDER BY createdAt DESC, id DESC")
     fun getForAccountFlow(accountId: Long): Flow<List<DailyCollectionRecord>>
 
     @Query("SELECT * FROM daily_collection_records WHERE userAccountId = :accountId AND dateKey = :dateKey LIMIT 1")
     suspend fun getForDate(accountId: Long, dateKey: String): DailyCollectionRecord?
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: DailyCollectionRecord): Long
 }

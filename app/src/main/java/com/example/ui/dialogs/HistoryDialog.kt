@@ -127,40 +127,92 @@ fun HistoryDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 if (dailyCollections.isNotEmpty()) {
-                    Text("Recaudo diario", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Historial de Rutas y Cierre Diario", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     Card(
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            dailyCollections.take(10).forEachIndexed { index, record ->
-                                val shownDate = runCatching {
-                                    dayFormat.format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(record.dateKey) ?: Date())
-                                }.getOrDefault(record.dateKey)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            dailyCollections.take(15).forEachIndexed { index, record ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(shownDate, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                                        Text("${record.clientCount} clientes · ${cycles.firstOrNull { it.id == record.cycleId }?.title ?: "Jornada"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Ruta: ${record.dateKey}",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.primary
+                                        ) {
+                                            Text(
+                                                text = "Total: ${currencyFormat.format(record.totalCollected)}",
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        }
                                     }
-                                    Text(currencyFormat.format(record.totalCollected), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+
+                                    // 1. Dinero que yo recogí
+                                    Text(
+                                        text = "• Dinero que yo recogí: ${currencyFormat.format(record.myCollectedAmount)} (${record.clientCount} clientes)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    // 2. Productos disponibles vendidos
+                                    val productsDetail = if (record.productsSoldSummary.isNotBlank() && record.productsSoldSummary != "Ninguno") {
+                                        " (${record.productsSoldSummary})"
+                                    } else ""
+                                    Text(
+                                        text = "• Productos vendidos: ${record.productsSoldCount} unidades - ${currencyFormat.format(record.productsSoldAmount)}$productsDetail",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    // 3. Dinero recaudado por ayudantes
+                                    val helpersDetail = if (record.helpersSummary.isNotBlank() && record.helpersSummary != "Sin ayudantes registrados") {
+                                        " (${record.helpersSummary})"
+                                    } else ""
+                                    Text(
+                                        text = "• Dinero recaudado por ayudantes: ${currencyFormat.format(record.helpersCollectedAmount)}$helpersDetail",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
-                                if (index < dailyCollections.take(10).lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                                if (index < dailyCollections.take(15).lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(5.dp))
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Total de días guardados", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                Text(currencyFormat.format(dailyCollections.sumOf { it.totalCollected }), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text("Total acumulado en rutas", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text(currencyFormat.format(dailyCollections.sumOf { it.totalCollected }), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                 }
 
                 if (liquidationRecords.isNotEmpty()) {
