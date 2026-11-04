@@ -16,12 +16,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +57,7 @@ fun HistoryDialog(
     liquidationRecords: List<CashLiquidationRecord>,
     dailyCollections: List<DailyCollectionRecord>,
     onDismiss: () -> Unit,
+    onOpenCalendar: (() -> Unit)? = null,
     onExportPdf: (WorkCycle) -> Unit,
     onExportCsv: (WorkCycle) -> Unit
 ) {
@@ -121,6 +125,22 @@ fun HistoryDialog(
 
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                    }
+                }
+
+                if (onOpenCalendar != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenCalendar()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ver Historial en Calendario Diario", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -193,6 +213,26 @@ fun HistoryDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+
+                                    // 4. Clientes que rechazaron
+                                    if (record.rejectedClientsSummary.isNotBlank() && record.rejectedClientsSummary != "Sin rechazos") {
+                                        Text(
+                                            text = "• Clientes con rechazos: ${record.rejectedClientsCount} (${record.rejectedClientsSummary})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFC62828),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    // 5. Dinero liquidado
+                                    if (record.liquidatedAmount > 0.0) {
+                                        Text(
+                                            text = "• Dinero liquidado/entregado: ${currencyFormat.format(record.liquidatedAmount)} (${record.liquidatedSummary})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF2E7D32),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
 
                                 if (index < dailyCollections.take(15).lastIndex) {

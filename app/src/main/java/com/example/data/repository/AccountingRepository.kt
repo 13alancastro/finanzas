@@ -173,15 +173,42 @@ class AccountingRepository(private val database: AppDatabase) {
                     "Sin ayudantes registrados"
                 }
 
+                // 4. Clientes que rechazaron
+                val rejectedClients = clients.filter { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
+                val rejectedCount = rejectedClients.size
+                val rejectedSummary = if (rejectedClients.isNotEmpty()) {
+                    rejectedClients.joinToString("; ") { c ->
+                        val detail = if (c.rejectedProduct.isNotBlank()) " (Rechazó: ${c.rejectedProduct})" else ""
+                        "${c.name}$detail"
+                    }
+                } else {
+                    "Sin rechazos"
+                }
+
+                // 5. Dinero liquidado
+                val totalLiquidated = cashLiquidationDao.getTotalDeliveredForCycle(cycleId)
+                val cycleLiquidations = cashLiquidationDao.getForCycle(cycleId)
+                val liquidatedSummary = if (cycleLiquidations.isNotEmpty()) {
+                    cycleLiquidations.joinToString("; ") { liq ->
+                        val typeLabel = if (liq.type == "PARTIAL") "Parcial" else "Total"
+                        val notesStr = if (liq.notes.isNotBlank()) " - ${liq.notes}" else ""
+                        "$typeLabel: $${String.format(java.util.Locale.US, "%.2f", liq.amount)}$notesStr"
+                    }
+                } else {
+                    "Sin liquidaciones entregadas"
+                }
+
                 // Gran Total recaudado en la ruta
                 val grandTotal = myCollected + helpersCollected + soldAmount
 
                 val dateKey = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+                val dateOnly = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
                 val record = DailyCollectionRecord(
                     userAccountId = accountId,
                     cycleId = cycleId,
                     dateKey = dateKey,
+                    dateOnly = dateOnly,
                     totalCollected = grandTotal,
                     clientCount = clients.size,
                     myCollectedAmount = myCollected,
@@ -190,6 +217,10 @@ class AccountingRepository(private val database: AppDatabase) {
                     productsSoldSummary = soldSummary,
                     helpersCollectedAmount = helpersCollected,
                     helpersSummary = helpersSummary,
+                    rejectedClientsCount = rejectedCount,
+                    rejectedClientsSummary = rejectedSummary,
+                    liquidatedAmount = totalLiquidated,
+                    liquidatedSummary = liquidatedSummary,
                     createdAt = System.currentTimeMillis()
                 )
 

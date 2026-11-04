@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
@@ -65,6 +66,7 @@ fun GreetingSummaryCard(
     onLiquidateClick: () -> Unit,
     onFinishDayClick: () -> Unit,
     onHelpersClick: () -> Unit,
+    onCalendarClick: () -> Unit,
     onProductsClick: () -> Unit,
     onExportPdfClick: () -> Unit,
     onExportCsvClick: () -> Unit,
@@ -297,17 +299,46 @@ fun GreetingSummaryCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            OutlinedButton(
-                onClick = onHelpersClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .testTag("helpers_button"),
-                shape = RoundedCornerShape(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Perfiles de ayudantes", fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = onHelpersClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("helpers_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Ayudantes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+
+                Button(
+                    onClick = onCalendarClick,
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(44.dp)
+                        .testTag("calendar_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        "Calendario Diario",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

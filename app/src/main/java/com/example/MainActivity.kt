@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -87,6 +88,7 @@ import com.example.ui.components.ClientCard
 import com.example.ui.components.GreetingSummaryCard
 import com.example.ui.dialogs.AccountSwitchDialog
 import com.example.ui.dialogs.AddEditClientDialog
+import com.example.ui.dialogs.DailyCalendarDialog
 import com.example.ui.dialogs.HistoryDialog
 import com.example.ui.dialogs.HelpersDialog
 import com.example.ui.dialogs.LiquidationDialog
@@ -172,6 +174,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val helperError by viewModel.helperError.collectAsState()
     val isAccountSwitchOpen by viewModel.isAccountSwitchOpen.collectAsState()
     val isHistoryOpen by viewModel.isHistoryOpen.collectAsState()
+    val isCalendarOpen by viewModel.isCalendarOpen.collectAsState()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
     val lastLiquidatedCycle by viewModel.lastLiquidatedCycle.collectAsState()
     var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -331,6 +334,14 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                         }
                     }
 
+                    // Calendar icon
+                    IconButton(
+                        onClick = { viewModel.openCalendarDialog() },
+                        modifier = Modifier.testTag("calendar_button_topbar")
+                    ) {
+                        Icon(imageVector = Icons.Default.CalendarMonth, contentDescription = "Calendario Diario", tint = MaterialTheme.colorScheme.primary)
+                    }
+
                     // History icon
                     IconButton(
                         onClick = { viewModel.openHistoryDialog() },
@@ -424,6 +435,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     onLiquidateClick = { viewModel.openLiquidationDialog() },
                     onFinishDayClick = { showFinishRouteConfirm = true },
                     onHelpersClick = { viewModel.openHelpersDialog() },
+                    onCalendarClick = { viewModel.openCalendarDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
                         if (rawCycleClients.isEmpty()) {
@@ -754,12 +766,25 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         )
     }
 
+    if (isCalendarOpen) {
+        DailyCalendarDialog(
+            dailyCollections = dailyCollections,
+            activeCycle = activeCycle,
+            currentClients = rawCycleClients,
+            helperProfiles = helperProfiles,
+            cashLiquidations = cashLiquidations,
+            soldProducts = soldProducts,
+            onDismiss = { viewModel.closeCalendarDialog() }
+        )
+    }
+
     if (isHistoryOpen) {
         HistoryDialog(
             cycles = allCycles,
             liquidationRecords = cashLiquidations,
             dailyCollections = dailyCollections,
             onDismiss = { viewModel.closeHistoryDialog() },
+            onOpenCalendar = { viewModel.openCalendarDialog() },
             onExportPdf = { cycle -> viewModel.exportHistoricalCyclePdf(context, cycle) },
             onExportCsv = { cycle -> viewModel.exportHistoricalCycleCsv(context, cycle) }
         )

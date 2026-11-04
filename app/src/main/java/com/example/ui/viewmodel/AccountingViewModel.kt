@@ -186,6 +186,9 @@ class AccountingViewModel(
     private val _isHistoryOpen = MutableStateFlow(false)
     val isHistoryOpen = _isHistoryOpen.asStateFlow()
 
+    private val _isCalendarOpen = MutableStateFlow(false)
+    val isCalendarOpen = _isCalendarOpen.asStateFlow()
+
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen = _isSettingsOpen.asStateFlow()
 
@@ -361,6 +364,14 @@ class AccountingViewModel(
 
     fun closeHistoryDialog() {
         _isHistoryOpen.value = false
+    }
+
+    fun openCalendarDialog() {
+        _isCalendarOpen.value = true
+    }
+
+    fun closeCalendarDialog() {
+        _isCalendarOpen.value = false
     }
 
     fun openSettingsDialog() {

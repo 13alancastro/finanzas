@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
         HelperContribution::class,
         DailyCollectionRecord::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -116,6 +116,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `dateOnly` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `rejectedClientsCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `rejectedClientsSummary` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `liquidatedAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `liquidatedSummary` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -126,6 +136,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_3_4)
                     .addMigrations(MIGRATION_4_5)
                     .addMigrations(MIGRATION_5_6)
+                    .addMigrations(MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

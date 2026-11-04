@@ -11,6 +11,7 @@ data class DailyCollectionRecord(
     val userAccountId: Long,
     val cycleId: Long,
     val dateKey: String,
+    val dateOnly: String = "",
     val totalCollected: Double,
     val clientCount: Int,
     val myCollectedAmount: Double = 0.0,
@@ -19,5 +20,9 @@ data class DailyCollectionRecord(
     val productsSoldSummary: String = "",
     val helpersCollectedAmount: Double = 0.0,
     val helpersSummary: String = "",
+    val rejectedClientsCount: Int = 0,
+    val rejectedClientsSummary: String = "",
+    val liquidatedAmount: Double = 0.0,
+    val liquidatedSummary: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
