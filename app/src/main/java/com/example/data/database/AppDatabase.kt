@@ -21,9 +21,7 @@ import com.example.data.model.HelperProfile
 import com.example.data.model.ProductItem
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import java.io.File
 
 @Database(
     entities = [
@@ -49,6 +47,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dailyCollectionDao(): DailyCollectionDao
 
     companion object {
+        const val DATABASE_NAME = "misaldo_database.db"
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -131,7 +131,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "misaldo_database.db"
+                    DATABASE_NAME
                 )
                     .addMigrations(MIGRATION_3_4)
                     .addMigrations(MIGRATION_4_5)
@@ -139,54 +139,33 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        super.onCreate(db)
-                        // Pre-populate default account and active cycle
-                        CoroutineScope(Dispatchers.IO).launch {
-                            val database = getInstance(context)
-                            val defaultAccountId = database.accountDao().insertAccount(
-                                UserAccount(
-                                    username = "Mi Negocio",
-                                    businessName = "Distribuciones y Cobranzas",
-                                    role = "Principal",
-                                    isActive = true
-                                )
-                            )
-                            database.cycleDao().insertCycle(
-                                WorkCycle(
-                                    userAccountId = defaultAccountId,
-                                    cycleNumber = 1,
-                                    title = "Ruta / Jornada 1",
-                                    status = "ACTIVE"
-                                )
-                            )
-                            // Sample available products for sale
-                            database.productDao().insertProduct(
-                                ProductItem(
-                                    userAccountId = defaultAccountId,
-                                    name = "Pack Bebidas Surtidas (12u)",
-                                    price = 120.0
-                                )
-                            )
-                            database.productDao().insertProduct(
-                                ProductItem(
-                                    userAccountId = defaultAccountId,
-                                    name = "Caja Galletas Chocolate",
-                                    price = 45.0
-                                )
-                            )
-                            database.productDao().insertProduct(
-                                ProductItem(
-                                    userAccountId = defaultAccountId,
-                                    name = "Aceite Vegetal 1L",
-                                    price = 38.0
-                                )
-                            )
+                        override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
+                            super.onDestructiveMigration(db)
+                            // Si una migración falla y hay que recrear la base, se guarda
+                            // una copia del archivo anterior antes de perder los datos.
+                            runCatching {
+                                val source = context.getDatabasePath(DATABASE_NAME)
+                                if (source.exists()) {
+                                    val dir = File(context.filesDir, "backups").apply { mkdirs() }
+                                    source.copyTo(
+                                        File(dir, "antes_de_migracion_${System.currentTimeMillis()}.db"),
+                                        overwrite = true
+                                    )
+                                }
+                            }
                         }
-                    }
-                }).build()
+                    })
+                    .build()
                 INSTANCE = instance
                 instance
+            }
+        }
+
+        /** Cierra y olvida la instancia abierta (necesario para restaurar un respaldo). */
+        fun closeAndReset() {
+            synchronized(this) {
+                runCatching { INSTANCE?.close() }
+                INSTANCE = null
             }
         }
     }

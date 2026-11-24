@@ -17,6 +17,12 @@ interface ClientDao {
     @Query("SELECT * FROM clients WHERE cycleId = :cycleId ORDER BY id DESC")
     suspend fun getClientsForCycle(cycleId: Long): List<ClientRecord>
 
+    @Query("SELECT * FROM clients WHERE userAccountId = :accountId ORDER BY timestamp DESC")
+    fun getAllClientsForAccountFlow(accountId: Long): Flow<List<ClientRecord>>
+
+    @Query("SELECT * FROM clients WHERE userAccountId = :accountId ORDER BY timestamp DESC")
+    suspend fun getAllClientsForAccount(accountId: Long): List<ClientRecord>
+
     @Query("SELECT * FROM clients WHERE id = :id LIMIT 1")
     suspend fun getClientById(id: Long): ClientRecord?
 

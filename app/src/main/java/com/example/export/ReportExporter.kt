@@ -223,6 +223,221 @@ object ReportExporter {
         return csvFile
     }
 
+    fun exportDailyReportPdf(
+        context: Context,
+        dateTitle: String,
+        dateOnly: String,
+        myCollected: Double,
+        helpersCollected: Double,
+        helpersSummary: String,
+        liquidatedAmount: Double,
+        liquidatedSummary: String,
+        productsSoldCount: Int,
+        productsSoldAmount: Double,
+        productsSoldSummary: String,
+        clients: List<ClientRecord>,
+        account: UserAccount?
+    ): File {
+        val reportsDir = File(context.cacheDir, "reports")
+        if (!reportsDir.exists()) reportsDir.mkdirs()
+
+        val sanitizedDate = dateOnly.replace("-", "").replace("/", "")
+        val fileName = "Cocacola_Historial_Diario_${sanitizedDate}_${System.currentTimeMillis()}.pdf"
+        val pdfFile = File(reportsDir, fileName)
+
+        val document = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+
+        val paint = Paint()
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        val grandTotal = myCollected + helpersCollected + productsSoldAmount
+        val totalPending = clients.sumOf { it.pendingBalance }
+        val completedCount = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED }
+        val rejectedClients = clients.filter { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
+        val photoCount = clients.count { !it.giftPhotoFileName.isNullOrBlank() || it.hasGift }
+
+        var pageNumber = 1
+        var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+        var page = document.startPage(pageInfo)
+        var canvas = page.canvas
+
+        // Header Background
+        paint.color = Color.parseColor("#C62828")
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 95f, paint)
+
+        // Header Text
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 20f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("COCA-COLA - HISTORIAL Y CIERRE DIARIO", 24f, 36f, textPaint)
+
+        textPaint.textSize = 12f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        val bizName = account?.businessName ?: "Coca-cola"
+        val userLabel = account?.username ?: "Operador"
+        canvas.drawText("Fecha: $dateTitle", 24f, 56f, textPaint)
+        canvas.drawText("Negocio: $bizName | Operador: $userLabel", 24f, 72f, textPaint)
+        canvas.drawText("Emisión: ${dateFormat.format(Date())}", 24f, 86f, textPaint)
+
+        // Summary Card Box
+        paint.color = Color.parseColor("#FFF8E1")
+        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 225f, 10f, 10f, paint)
+
+        paint.color = Color.parseColor("#FFE082")
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f
+        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 225f, 10f, 10f, paint)
+        paint.style = Paint.Style.FILL
+
+        textPaint.color = Color.parseColor("#B71C1C")
+        textPaint.textSize = 11f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("RESUMEN FINANCIERO DEL DÍA", 36f, 124f, textPaint)
+
+        textPaint.textSize = 13f
+        textPaint.color = Color.parseColor("#1B5E20")
+        canvas.drawText("Gran Total Recaudado: ${currencyFormat.format(grandTotal)}", 36f, 144f, textPaint)
+
+        textPaint.color = if (totalPending > 0) Color.parseColor("#C62828") else Color.parseColor("#333333")
+        canvas.drawText("Saldo Pendiente: ${currencyFormat.format(totalPending)}", 300f, 144f, textPaint)
+
+        textPaint.textSize = 10.5f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        textPaint.color = Color.parseColor("#212121")
+        canvas.drawText("• Recaudado principalmente: ${currencyFormat.format(myCollected)}", 36f, 164f, textPaint)
+        val helpersTextSafe = if (helpersSummary.isNotBlank() && helpersSummary != "Sin ayudantes registrados") " ($helpersSummary)" else ""
+        val helpersDisplay = if (helpersTextSafe.length > 50) helpersTextSafe.take(48) + ".." else helpersTextSafe
+        canvas.drawText("• Entregado por ayudantes: ${currencyFormat.format(helpersCollected)}$helpersDisplay", 36f, 180f, textPaint)
+
+        val liqSafe = if (liquidatedSummary.isNotBlank() && liquidatedSummary != "Sin liquidaciones entregadas") " ($liquidatedSummary)" else ""
+        val liqDisplay = if (liqSafe.length > 50) liqSafe.take(48) + ".." else liqSafe
+        canvas.drawText("• Dinero liquidado: ${currencyFormat.format(liquidatedAmount)}$liqDisplay", 36f, 196f, textPaint)
+
+        canvas.drawText("Clientes: ${clients.size} | Completos: $completedCount | Rechazos: ${rejectedClients.size} | Fotos: $photoCount", 36f, 214f, textPaint)
+
+        // Table Header
+        var currentY = 240f
+        fun drawTableHeader(c: android.graphics.Canvas, y: Float) {
+            paint.color = Color.parseColor("#C62828")
+            c.drawRect(24f, y, pageWidth - 24f, y + 22f, paint)
+
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 9f
+            textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+
+            c.drawText("#", 28f, y + 15f, textPaint)
+            c.drawText("CLIENTE", 46f, y + 15f, textPaint)
+            c.drawText("COBRADO", 175f, y + 15f, textPaint)
+            c.drawText("PENDIENTE", 240f, y + 15f, textPaint)
+            c.drawText("ESTADO", 310f, y + 15f, textPaint)
+            c.drawText("FOTO", 365f, y + 15f, textPaint)
+            c.drawText("DETALLE / RECHAZO", 410f, y + 15f, textPaint)
+        }
+
+        drawTableHeader(canvas, currentY)
+        currentY += 24f
+
+        clients.forEachIndexed { index, client ->
+            if (currentY > pageHeight - 55f) {
+                // Finish current page and start next page
+                document.finishPage(page)
+                pageNumber++
+                pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                page = document.startPage(pageInfo)
+                canvas = page.canvas
+
+                // Draw small sub-header on continuation page
+                paint.color = Color.parseColor("#C62828")
+                canvas.drawRect(0f, 0f, pageWidth.toFloat(), 30f, paint)
+                textPaint.color = Color.WHITE
+                textPaint.textSize = 10f
+                textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText("COCA-COLA - HISTORIAL DIARIO: $dateTitle (Pág. $pageNumber)", 24f, 20f, textPaint)
+
+                currentY = 40f
+                drawTableHeader(canvas, currentY)
+                currentY += 24f
+            }
+
+            // Alternating row background
+            if (index % 2 == 0) {
+                paint.color = Color.parseColor("#FAFAFA")
+                canvas.drawRect(24f, currentY, pageWidth - 24f, currentY + 20f, paint)
+            }
+
+            textPaint.textSize = 8.5f
+            textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            textPaint.color = Color.parseColor("#212121")
+
+            canvas.drawText("${index + 1}", 28f, currentY + 14f, textPaint)
+
+            val nameSafe = if (client.name.length > 20) client.name.take(18) + ".." else client.name
+            canvas.drawText(nameSafe, 46f, currentY + 14f, textPaint)
+
+            canvas.drawText(currencyFormat.format(client.amountPaid), 175f, currentY + 14f, textPaint)
+
+            if (client.pendingBalance > 0) {
+                textPaint.color = Color.parseColor("#C62828")
+                canvas.drawText(currencyFormat.format(client.pendingBalance), 240f, currentY + 14f, textPaint)
+            } else {
+                textPaint.color = Color.parseColor("#757575")
+                canvas.drawText("$0.00", 240f, currentY + 14f, textPaint)
+            }
+
+            val statusText = if (client.deliveryStatus == DeliveryStatus.COMPLETED) "Completo" else "Rechazo"
+            textPaint.color = if (client.deliveryStatus == DeliveryStatus.COMPLETED) Color.parseColor("#2E7D32") else Color.parseColor("#C62828")
+            canvas.drawText(statusText, 310f, currentY + 14f, textPaint)
+
+            val hasPhoto = !client.giftPhotoFileName.isNullOrBlank() || client.hasGift
+            textPaint.color = if (hasPhoto) Color.parseColor("#0277BD") else Color.parseColor("#757575")
+            canvas.drawText(if (hasPhoto) "✓ Sí" else "-", 365f, currentY + 14f, textPaint)
+
+            textPaint.color = Color.parseColor("#424242")
+            val note = when {
+                client.rejectedProduct.isNotBlank() -> "Rechazó: ${client.rejectedProduct}"
+                client.reminderTimestamp != null -> "Alarma: " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(client.reminderTimestamp))
+                client.description.isNotBlank() -> client.description
+                else -> "-"
+            }
+            val noteSafe = if (note.length > 26) note.take(24) + ".." else note
+            canvas.drawText(noteSafe, 410f, currentY + 14f, textPaint)
+
+            currentY += 20f
+        }
+
+        // Empty state in table if no clients
+        if (clients.isEmpty()) {
+            textPaint.color = Color.parseColor("#757575")
+            textPaint.textSize = 10f
+            canvas.drawText("No se registraron clientes específicos para esta jornada.", 46f, currentY + 18f, textPaint)
+            currentY += 26f
+        }
+
+        // Signature lines & Footer
+        currentY = (currentY + 25f).coerceAtMost(pageHeight - 45f)
+        paint.color = Color.parseColor("#BDBDBD")
+        canvas.drawLine(36f, currentY + 20f, 220f, currentY + 20f, paint)
+        canvas.drawLine(340f, currentY + 20f, 540f, currentY + 20f, paint)
+
+        textPaint.color = Color.parseColor("#616161")
+        textPaint.textSize = 8.5f
+        canvas.drawText("Firma del Operador", 85f, currentY + 32f, textPaint)
+        canvas.drawText("Firma de Liquidación / Recibido", 365f, currentY + 32f, textPaint)
+
+        canvas.drawText("Coca-cola Gestión Diaria • Reporte generado automáticamente", 24f, pageHeight - 12f, textPaint)
+
+        document.finishPage(page)
+
+        FileOutputStream(pdfFile).use { out ->
+            document.writeTo(out)
+        }
+        document.close()
+
+        return pdfFile
+    }
+
     fun shareFile(context: Context, file: File, mimeType: String, title: String) {
         val uri = FileProvider.getUriForFile(
             context,

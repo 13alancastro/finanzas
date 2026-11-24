@@ -1,10 +1,14 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.backup.BackupManager
+import com.example.data.database.AppDatabase
 import com.example.data.model.ClientRecord
 import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.DailyCollectionRecord
@@ -16,6 +20,7 @@ import com.example.data.repository.AccountingRepository
 import com.example.export.ReportExporter
 import com.example.reminder.PaymentReminderScheduler
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +31,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -42,8 +48,14 @@ enum class ClientFilter {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountingViewModel(
-    private val repository: AccountingRepository
+    private val repository: AccountingRepository,
+    private val prefs: SharedPreferences
 ) : ViewModel() {
+
+    companion object {
+        const val PREFS_NAME = "misaldo_settings"
+        private const val KEY_THEME_MODE = "theme_mode"
+    }
 
     val activeAccount: StateFlow<UserAccount?> = repository.activeAccount
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -151,8 +163,21 @@ class AccountingViewModel(
 
     val rawCycleClients: StateFlow<List<ClientRecord>> = _rawClients
 
-    // Theme mode state
-    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val allAccountClients: StateFlow<List<ClientRecord>> = activeAccount
+        .flatMapLatest { account ->
+            if (account != null) {
+                repository.getAllClientsForAccountFlow(account.id)
+            } else {
+                flowOf(emptyList())
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Theme mode state (persistido entre sesiones)
+    private val _themeMode = MutableStateFlow(
+        runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
+        }.getOrDefault(ThemeMode.SYSTEM)
+    )
     val themeMode = _themeMode.asStateFlow()
 
     // Dialog & UI interaction states
@@ -201,6 +226,12 @@ class AccountingViewModel(
     private val _voiceDraftText = MutableStateFlow<String?>(null)
     val voiceDraftText = _voiceDraftText.asStateFlow()
 
+    private val _voiceDraftName = MutableStateFlow<String?>(null)
+    val voiceDraftName = _voiceDraftName.asStateFlow()
+
+    private val _voiceDraftAmount = MutableStateFlow<Double?>(null)
+    val voiceDraftAmount = _voiceDraftAmount.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureDefaultAccount()
@@ -209,6 +240,7 @@ class AccountingViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
     }
 
     fun setSearchQuery(query: String) {
@@ -222,11 +254,16 @@ class AccountingViewModel(
     fun openAddClientDialog(prefillNotes: String? = null, prefillName: String? = null, prefillAmount: Double? = null) {
         _editingClient.value = null
         _voiceDraftText.value = prefillNotes
+        _voiceDraftName.value = prefillName
+        _voiceDraftAmount.value = prefillAmount
         _isAddEditClientOpen.value = true
     }
 
     fun openEditClientDialog(client: ClientRecord) {
         _editingClient.value = client
+        _voiceDraftText.value = null
+        _voiceDraftName.value = null
+        _voiceDraftAmount.value = null
         _isAddEditClientOpen.value = true
     }
 
@@ -234,6 +271,8 @@ class AccountingViewModel(
         _isAddEditClientOpen.value = false
         _editingClient.value = null
         _voiceDraftText.value = null
+        _voiceDraftName.value = null
+        _voiceDraftAmount.value = null
     }
 
     fun openLiquidationDialog() {
@@ -258,7 +297,7 @@ class AccountingViewModel(
         _dailyCollectionMessage.value = null
     }
 
-    fun finishRoute() {
+    fun finishRoute(onSuccess: ((DailyCollectionRecord) -> Unit)? = null) {
         val account = activeAccount.value ?: return
         val cycle = activeCycle.value ?: run {
             _dailyCollectionMessage.value = "No hay una jornada activa para terminar."
@@ -269,7 +308,8 @@ class AccountingViewModel(
                 val record = repository.finishRoute(account.id, cycle.id)
                 val formattedTotal = java.text.NumberFormat.getCurrencyInstance(Locale.US)
                     .format(record.totalCollected)
-                _dailyCollectionMessage.value = "Ruta terminada con éxito: $formattedTotal recaudados. Historial guardado y perfiles reiniciados en cero."
+                _dailyCollectionMessage.value = "Ruta terminada con éxito: $formattedTotal recaudados. ¡Que tengas un buen día, nos vemos mañana!"
+                onSuccess?.invoke(record)
             } catch (error: Exception) {
                 _dailyCollectionMessage.value = error.message ?: "No se pudo terminar la ruta."
             }
@@ -574,57 +614,159 @@ class AccountingViewModel(
         val cycle = activeCycle.value ?: return
         val clientsList = _rawClients.value
         val account = activeAccount.value
-        val file = ReportExporter.exportToPdf(context, cycle, clientsList, account)
-        ReportExporter.shareFile(context, file, "application/pdf", "Reporte Misaldo PDF - ${cycle.title}")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ReportExporter.exportToPdf(context, cycle, clientsList, account)
+            }
+            ReportExporter.shareFile(context, file, "application/pdf", "Reporte Misaldo PDF - ${cycle.title}")
+        }
     }
 
     fun exportCurrentCycleCsv(context: Context) {
         val cycle = activeCycle.value ?: return
         val clientsList = _rawClients.value
         val account = activeAccount.value
-        val file = ReportExporter.exportToCsv(context, cycle, clientsList, account)
-        ReportExporter.shareFile(context, file, "text/csv", "Reporte Misaldo CSV - ${cycle.title}")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ReportExporter.exportToCsv(context, cycle, clientsList, account)
+            }
+            ReportExporter.shareFile(context, file, "text/csv", "Reporte Misaldo CSV - ${cycle.title}")
+        }
     }
 
     fun exportHistoricalCyclePdf(context: Context, cycle: WorkCycle) {
         viewModelScope.launch {
-            val clientsList = repository.getCycleClients(cycle.id)
+            val clientsList = withContext(Dispatchers.IO) { repository.getCycleClients(cycle.id) }
             val account = activeAccount.value
-            val file = ReportExporter.exportToPdf(context, cycle, clientsList, account)
+            val file = withContext(Dispatchers.IO) {
+                ReportExporter.exportToPdf(context, cycle, clientsList, account)
+            }
             ReportExporter.shareFile(context, file, "application/pdf", "Reporte Misaldo PDF - ${cycle.title}")
         }
     }
 
     fun exportHistoricalCycleCsv(context: Context, cycle: WorkCycle) {
         viewModelScope.launch {
-            val clientsList = repository.getCycleClients(cycle.id)
+            val clientsList = withContext(Dispatchers.IO) { repository.getCycleClients(cycle.id) }
             val account = activeAccount.value
-            val file = ReportExporter.exportToCsv(context, cycle, clientsList, account)
+            val file = withContext(Dispatchers.IO) {
+                ReportExporter.exportToCsv(context, cycle, clientsList, account)
+            }
             ReportExporter.shareFile(context, file, "text/csv", "Reporte Misaldo CSV - ${cycle.title}")
         }
     }
 
-    fun processVoiceInput(spokenText: String) {
-        var detectedAmount = 0.0
-        val regexNumber = Regex("(\\d+([.,]\\d{1,2})?)")
-        val match = regexNumber.find(spokenText)
-        if (match != null) {
-            val numStr = match.value.replace(',', '.')
-            detectedAmount = numStr.toDoubleOrNull() ?: 0.0
+    fun exportDailyReportPdf(
+        context: Context,
+        dateTitle: String,
+        dateOnly: String,
+        myCollected: Double,
+        helpersCollected: Double,
+        helpersSummary: String,
+        liquidatedAmount: Double,
+        liquidatedSummary: String,
+        productsSoldCount: Int,
+        productsSoldAmount: Double,
+        productsSoldSummary: String,
+        clients: List<ClientRecord>
+    ) {
+        val account = activeAccount.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ReportExporter.exportDailyReportPdf(
+                    context = context,
+                    dateTitle = dateTitle,
+                    dateOnly = dateOnly,
+                    myCollected = myCollected,
+                    helpersCollected = helpersCollected,
+                    helpersSummary = helpersSummary,
+                    liquidatedAmount = liquidatedAmount,
+                    liquidatedSummary = liquidatedSummary,
+                    productsSoldCount = productsSoldCount,
+                    productsSoldAmount = productsSoldAmount,
+                    productsSoldSummary = productsSoldSummary,
+                    clients = clients,
+                    account = account
+                )
+            }
+            ReportExporter.shareFile(
+                context = context,
+                file = file,
+                mimeType = "application/pdf",
+                title = "Reporte Historial Diario - $dateTitle"
+            )
         }
+    }
+
+    fun processVoiceInput(spokenText: String) {
+        val cleanText = spokenText.trim()
+        val regexNumber = Regex("(\\d+([.,]\\d{1,2})?)")
+        val match = regexNumber.find(cleanText)
+        val detectedAmount = match?.value?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+
+        // El nombre es lo que se dijo antes del primer monto:
+        // "cobré a Pedro 50" -> "Pedro"
+        val nameCandidate = if (match != null) cleanText.substring(0, match.range.first) else cleanText
+        val cleanedName = nameCandidate
+            .replace(
+                Regex("(?i)\\b(cliente|señor|senor|doña|dona|cobre|cobré|pague|pagué|por|de|a|el|la|un|una)\\b"),
+                " "
+            )
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trimEnd(',', '.', ':', '-')
 
         openAddClientDialog(
-            prefillNotes = spokenText,
-            prefillName = if (spokenText.length > 25) spokenText.take(25) else spokenText,
-            prefillAmount = if (detectedAmount > 0) detectedAmount else null
+            prefillNotes = cleanText,
+            prefillName = cleanedName.ifBlank { null }?.take(40),
+            prefillAmount = detectedAmount.takeIf { it > 0.0 }
         )
     }
 
-    class Factory(private val repository: AccountingRepository) : ViewModelProvider.Factory {
+    // ---------------------------------------------------------------------
+    // Respaldos: permiten mover los datos a otro teléfono o pasar de la
+    // versión de pruebas a la versión firmada de producción.
+    // ---------------------------------------------------------------------
+    fun exportBackup(context: Context, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val file = BackupManager.exportBackup(context, AppDatabase.getInstance(context))
+                ReportExporter.shareFile(
+                    context = context,
+                    file = file,
+                    mimeType = "application/zip",
+                    title = "Respaldo Coca-cola"
+                )
+            } catch (error: Exception) {
+                onError(error.message ?: "No se pudo crear el respaldo")
+            }
+        }
+    }
+
+    fun restoreBackup(
+        context: Context,
+        uri: Uri,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                BackupManager.restoreBackup(context, uri)
+                onSuccess()
+            } catch (error: Exception) {
+                onError(error.message ?: "No se pudo restaurar el respaldo")
+            }
+        }
+    }
+
+    class Factory(
+        private val repository: AccountingRepository,
+        private val prefs: SharedPreferences
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(AccountingViewModel::class.java)) {
-                return AccountingViewModel(repository) as T
+                return AccountingViewModel(repository, prefs) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class")
         }

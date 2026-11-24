@@ -96,6 +96,8 @@ import java.util.Locale
 fun AddEditClientDialog(
     clientToEdit: ClientRecord?,
     voiceDraft: String?,
+    voiceDraftName: String? = null,
+    voiceDraftAmount: Double? = null,
     availableProducts: List<ProductItem> = emptyList(),
     onDismiss: () -> Unit,
     onSaveBitmap: (Context, Bitmap) -> String,
@@ -119,7 +121,7 @@ fun AddEditClientDialog(
     val dateTimeFormat = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
 
     var name by remember {
-        mutableStateOf(clientToEdit?.name ?: "")
+        mutableStateOf(clientToEdit?.name ?: (voiceDraftName ?: ""))
     }
     var phone by remember {
         mutableStateOf(clientToEdit?.phone ?: "")
@@ -129,7 +131,11 @@ fun AddEditClientDialog(
     }
     var amountPaidText by remember {
         mutableStateOf(
-            if (clientToEdit != null && clientToEdit.amountPaid > 0) clientToEdit.amountPaid.toString() else ""
+            when {
+                clientToEdit != null && clientToEdit.amountPaid > 0 -> clientToEdit.amountPaid.toString()
+                voiceDraftAmount != null && voiceDraftAmount > 0 -> voiceDraftAmount.toString()
+                else -> ""
+            }
         )
     }
 

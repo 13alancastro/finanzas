@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -12,8 +14,8 @@ android {
     applicationId = "com.aistudio.misaldo.acntfx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -22,11 +24,22 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      // Orden de búsqueda de la firma:
+      // 1) Variables de entorno (Android Studio / AI Studio / CI)
+      // 2) keystore.properties local (no se versiona)
+      // 3) release-keystore.jks en la raíz del proyecto
+      val propsFile = rootProject.file("keystore.properties")
+      val props = Properties()
+      if (propsFile.exists()) propsFile.inputStream().use { props.load(it) }
+
+      val keystoreFromEnv = System.getenv("KEYSTORE_PATH")
+      val keystorePath = keystoreFromEnv
+        ?: props.getProperty("storeFile")
+        ?: "${rootDir}/release-keystore.jks"
+      storeFile = rootProject.file(keystorePath)
+      storePassword = System.getenv("STORE_PASSWORD") ?: props.getProperty("storePassword")
+      keyAlias = System.getenv("KEY_ALIAS") ?: props.getProperty("keyAlias") ?: if (keystoreFromEnv != null) "upload" else "misaldo"
+      keyPassword = System.getenv("KEY_PASSWORD") ?: props.getProperty("keyPassword")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -39,7 +52,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

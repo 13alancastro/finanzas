@@ -15,6 +15,9 @@ interface HelperDao {
     @Query("SELECT * FROM helper_profiles WHERE userAccountId = :accountId ORDER BY createdAt, id")
     suspend fun getProfilesForAccount(accountId: Long): List<HelperProfile>
 
+    @Query("SELECT * FROM helper_profiles WHERE id = :profileId LIMIT 1")
+    suspend fun getProfileById(profileId: Long): HelperProfile?
+
     @Query("SELECT COUNT(*) FROM helper_profiles WHERE userAccountId = :accountId")
     suspend fun countProfilesForAccount(accountId: Long): Int
 

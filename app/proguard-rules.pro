@@ -1,21 +1,21 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# Reglas de R8/ProGuard para la app Coca-cola / MiSaldo
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Room genera implementaciones por reflexión: hay que conservar la base de datos
+# y sus implementaciones generadas.
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class com.example.data.database.AppDatabase_Impl { *; }
+-keep class com.example.data.model.** { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# El receptor de alarmas se instancia desde el sistema (AndroidManifest).
+-keep class com.example.reminder.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# La actividad principal se lanza desde el launcher.
+-keep class com.example.MainActivity { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Conservar nombres de clases anotadas (@Keep de androidx.annotation).
+-keep,allowobfuscation @interface androidx.annotation.Keep
+-keep @androidx.annotation.Keep class * { *; }
+
+# Información útil en los reportes de fallos de Google Play / logcat.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

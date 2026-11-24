@@ -1,6 +1,9 @@
 package com.example.ui.dialogs
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,15 +28,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -44,12 +52,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +76,7 @@ import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperProfile
 import com.example.data.model.ProductItem
 import com.example.data.model.WorkCycle
+import java.io.File
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -75,17 +88,37 @@ fun DailyCalendarDialog(
     dailyCollections: List<DailyCollectionRecord>,
     activeCycle: WorkCycle?,
     currentClients: List<ClientRecord>,
+    allAccountClients: List<ClientRecord>,
     helperProfiles: List<HelperProfile>,
     cashLiquidations: List<CashLiquidationRecord>,
     soldProducts: List<ProductItem>,
+    onExportDailyPdf: (
+        dateTitle: String,
+        dateOnly: String,
+        myCollected: Double,
+        helpersCollected: Double,
+        helpersSummary: String,
+        liquidatedAmount: Double,
+        liquidatedSummary: String,
+        productsSoldCount: Int,
+        productsSoldAmount: Double,
+        productsSoldSummary: String,
+        clients: List<ClientRecord>
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val now = remember { Calendar.getInstance() }
 
     var displayedYear by remember { mutableIntStateOf(now.get(Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(now.get(Calendar.MONTH)) }
     var selectedDay by remember { mutableIntStateOf(now.get(Calendar.DAY_OF_MONTH)) }
+
+    // State for viewing full-size photo
+    var viewingPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var viewingPhotoClientName by remember { mutableStateOf("") }
 
     // Month names in Spanish
     val monthNames = remember {
@@ -107,7 +140,6 @@ fun DailyCalendarDialog(
     }
 
     val firstDayOfWeek = remember(cal) {
-        // Monday = 0, Sunday = 6
         (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
     }
 
@@ -115,11 +147,10 @@ fun DailyCalendarDialog(
         cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     }
 
-    // Is today currently in this displayed month?
     val isCurrentMonthToday = (now.get(Calendar.YEAR) == displayedYear && now.get(Calendar.MONTH) == displayedMonth)
     val todayDayNumber = if (isCurrentMonthToday) now.get(Calendar.DAY_OF_MONTH) else -1
 
-    // Helper function to match a day to historical records
+    // Helper function to match a day to historical closed records
     fun getRecordsForDay(day: Int): List<DailyCollectionRecord> {
         val targetDayStr = String.format(Locale.US, "%04d-%02d-%02d", displayedYear, displayedMonth + 1, day)
         val altDayStr = String.format(Locale.US, "%02d/%02d/%04d", day, displayedMonth + 1, displayedYear)
@@ -135,10 +166,13 @@ fun DailyCalendarDialog(
         getRecordsForDay(selectedDay)
     }
 
-    // Is the selected day "Today"?
     val isSelectedDayToday = isCurrentMonthToday && selectedDay == todayDayNumber
 
-    // Formatted date string for selected date
+    // Formatted date strings for selected date
+    val selectedTargetDayStr = remember(displayedYear, displayedMonth, selectedDay) {
+        String.format(Locale.US, "%04d-%02d-%02d", displayedYear, displayedMonth + 1, selectedDay)
+    }
+
     val selectedDateDisplay = remember(displayedYear, displayedMonth, selectedDay) {
         val selCal = Calendar.getInstance().apply {
             set(Calendar.YEAR, displayedYear)
@@ -148,6 +182,112 @@ fun DailyCalendarDialog(
         val dayNameFormat = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy", Locale("es", "ES"))
         val raw = dayNameFormat.format(selCal.time)
         raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("es", "ES")) else it.toString() }
+    }
+
+    // Clients attended on the selected day
+    val selectedDayClients = remember(
+        displayedYear,
+        displayedMonth,
+        selectedDay,
+        selectedDayRecords,
+        allAccountClients,
+        currentClients,
+        isSelectedDayToday
+    ) {
+        val cycleIds = selectedDayRecords.map { it.cycleId }.toSet()
+        val found = allAccountClients.filter { client ->
+            (cycleIds.isNotEmpty() && cycleIds.contains(client.cycleId)) ||
+                    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(client.timestamp)) == selectedTargetDayStr
+        }.toMutableList()
+
+        if (isSelectedDayToday) {
+            currentClients.forEach { c ->
+                if (found.none { it.id == c.id }) {
+                    found.add(c)
+                }
+            }
+        }
+        found.distinctBy { it.id }
+    }
+
+    // Filtered lists for photos and rejections
+    val clientsWithPhotos = remember(selectedDayClients) {
+        selectedDayClients.filter { !it.giftPhotoFileName.isNullOrBlank() || it.hasGift }
+    }
+
+    val clientsWithRejections = remember(selectedDayClients) {
+        selectedDayClients.filter { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
+    }
+
+    // Aggregate numbers for the selected day
+    val dayMyCollected = remember(selectedDayRecords, selectedDayClients, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.myCollectedAmount }
+        } else {
+            selectedDayClients.sumOf { it.amountPaid }
+        }
+    }
+
+    val dayHelpersCollected = remember(selectedDayRecords, helperProfiles, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.helpersCollectedAmount }
+        } else if (isSelectedDayToday) {
+            helperProfiles.sumOf { it.totalReceived }
+        } else 0.0
+    }
+
+    val dayHelpersSummary = remember(selectedDayRecords, helperProfiles, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.joinToString("; ") { it.helpersSummary }
+        } else if (isSelectedDayToday) {
+            if (helperProfiles.isNotEmpty()) {
+                helperProfiles.joinToString("; ") { "${it.name}: ${currencyFormat.format(it.totalReceived)}" }
+            } else {
+                "Sin ayudantes registrados hoy"
+            }
+        } else {
+            "Sin ayudantes registrados"
+        }
+    }
+
+    val dayLiquidatedAmount = remember(selectedDayRecords, cashLiquidations, activeCycle, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.liquidatedAmount }
+        } else if (isSelectedDayToday) {
+            cashLiquidations.filter { it.cycleId == activeCycle?.id }.sumOf { it.amount }
+        } else 0.0
+    }
+
+    val dayLiquidatedSummary = remember(selectedDayRecords, cashLiquidations, activeCycle, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.joinToString("; ") { it.liquidatedSummary }
+        } else if (isSelectedDayToday) {
+            val list = cashLiquidations.filter { it.cycleId == activeCycle?.id }
+            if (list.isNotEmpty()) {
+                list.joinToString("; ") { "${if (it.type == "PARTIAL") "Parcial" else "Total"}: ${currencyFormat.format(it.amount)}" }
+            } else "Sin liquidaciones registradas hoy"
+        } else "Sin liquidaciones"
+    }
+
+    val daySoldProductsCount = remember(selectedDayRecords, soldProducts, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) selectedDayRecords.sumOf { it.productsSoldCount }
+        else if (isSelectedDayToday) soldProducts.size else 0
+    }
+
+    val daySoldProductsAmount = remember(selectedDayRecords, soldProducts, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) selectedDayRecords.sumOf { it.productsSoldAmount }
+        else if (isSelectedDayToday) soldProducts.sumOf { it.price } else 0.0
+    }
+
+    val daySoldProductsSummary = remember(selectedDayRecords, soldProducts, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) selectedDayRecords.joinToString("; ") { it.productsSoldSummary }
+        else if (isSelectedDayToday && soldProducts.isNotEmpty()) {
+            soldProducts.joinToString(", ") { "${it.name} (${currencyFormat.format(it.price)})" }
+        } else "Ninguno"
+    }
+
+    val dayGrandTotal = remember(dayMyCollected, dayHelpersCollected, daySoldProductsAmount) {
+        dayMyCollected + dayHelpersCollected + daySoldProductsAmount
     }
 
     // Total collected this displayed month
@@ -210,7 +350,7 @@ fun DailyCalendarDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                "Historial de recaudos, ayudantes y rechazos por fecha",
+                                "Historial de clientes, fotos, rechazos y ayudantes",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -321,7 +461,7 @@ fun DailyCalendarDialog(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Calendar Grid (7 columns x rows)
+                // Calendar Grid
                 val totalCells = firstDayOfWeek + daysInMonth
                 val totalRows = (totalCells + 6) / 7
 
@@ -381,7 +521,7 @@ fun DailyCalendarDialog(
                                                 }
                                             )
 
-                                            // Small indicator dot if day has closed routes
+                                            // Green dot if day has closed history
                                             if (hasHistory) {
                                                 Box(
                                                     modifier = Modifier
@@ -395,7 +535,6 @@ fun DailyCalendarDialog(
                                         }
                                     }
                                 } else {
-                                    // Empty padding cell
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
@@ -407,7 +546,7 @@ fun DailyCalendarDialog(
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Detail View for the Selected Day
+                // Detail Header for the Selected Day
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -422,157 +561,63 @@ fun DailyCalendarDialog(
                         )
                         if (isSelectedDayToday) {
                             Text(
-                                text = "• Fecha de hoy",
+                                text = "• Jornada de hoy (En tiempo real)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF2E7D32),
                                 fontWeight = FontWeight.Bold
                             )
+                        } else if (selectedDayRecords.isNotEmpty()) {
+                            Text(
+                                text = "• ${selectedDayRecords.size} ruta(s) cerrada(s) registrada(s)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF0277BD),
+                                fontWeight = FontWeight.Bold
+                            )
                         }
+                    }
+
+                    // Button to Export PDF for this specific day
+                    Button(
+                        onClick = {
+                            onExportDailyPdf(
+                                selectedDateDisplay,
+                                selectedTargetDayStr,
+                                dayMyCollected,
+                                dayHelpersCollected,
+                                dayHelpersSummary,
+                                dayLiquidatedAmount,
+                                dayLiquidatedSummary,
+                                daySoldProductsCount,
+                                daySoldProductsAmount,
+                                daySoldProductsSummary,
+                                selectedDayClients
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = "Exportar PDF",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Exportar PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // If selected day has closed route records
-                if (selectedDayRecords.isNotEmpty()) {
-                    selectedDayRecords.forEachIndexed { index, record ->
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                // Header: Route title & Grand Total
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = Color(0xFF2E7D32),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Ruta Cerrada ${if (selectedDayRecords.size > 1) "#${index + 1}" else ""}",
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.titleSmall
-                                        )
-                                    }
+                // Check if day has data (either closed records, today's active route, or attended clients)
+                val hasDayData = selectedDayRecords.isNotEmpty() || (isSelectedDayToday && (currentClients.isNotEmpty() || helperProfiles.isNotEmpty())) || selectedDayClients.isNotEmpty()
 
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primary
-                                    ) {
-                                        Text(
-                                            text = "Total: ${currencyFormat.format(record.totalCollected)}",
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    }
-                                }
-
-                                Text(
-                                    text = "Hora de cierre: ${record.dateKey}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // 1. Dinero que yo recogí principalmente
-                                DetailSectionRow(
-                                    icon = Icons.Default.Person,
-                                    iconColor = MaterialTheme.colorScheme.primary,
-                                    title = "Dinero que recolecté principalmente",
-                                    amount = currencyFormat.format(record.myCollectedAmount),
-                                    description = "${record.clientCount} clientes atendidos"
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // 2. Dinero recolectado por cada ayudante
-                                DetailSectionRow(
-                                    icon = Icons.Default.Group,
-                                    iconColor = Color(0xFF0277BD),
-                                    title = "Dinero de ayudantes",
-                                    amount = currencyFormat.format(record.helpersCollectedAmount),
-                                    description = if (record.helpersSummary.isNotBlank() && record.helpersSummary != "Sin ayudantes registrados") {
-                                        record.helpersSummary
-                                    } else {
-                                        "No se registraron entregas de ayudantes en esta ruta"
-                                    }
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // 3. Clientes que rechazaron
-                                val hasRejections = record.rejectedClientsSummary.isNotBlank() &&
-                                        record.rejectedClientsSummary != "Sin rechazos" &&
-                                        record.rejectedClientsSummary != "Ninguno"
-
-                                DetailSectionRow(
-                                    icon = Icons.Default.Warning,
-                                    iconColor = if (hasRejections) Color(0xFFC62828) else MaterialTheme.colorScheme.outline,
-                                    title = "Clientes que rechazaron",
-                                    amount = if (hasRejections) "${record.rejectedClientsCount} cliente(s)" else "0 rechazos",
-                                    description = if (hasRejections) {
-                                        record.rejectedClientsSummary
-                                    } else {
-                                        "No se registraron rechazos en esta ruta ✓"
-                                    },
-                                    isWarning = hasRejections
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // 4. Dinero que liquidé
-                                DetailSectionRow(
-                                    icon = Icons.Default.ReceiptLong,
-                                    iconColor = Color(0xFF2E7D32),
-                                    title = "Dinero que liquidé / entregué",
-                                    amount = currencyFormat.format(record.liquidatedAmount),
-                                    description = if (record.liquidatedSummary.isNotBlank() && record.liquidatedSummary != "Sin liquidaciones entregadas") {
-                                        record.liquidatedSummary
-                                    } else {
-                                        "Sin liquidaciones registradas para este ciclo"
-                                    }
-                                )
-
-                                // 5. Productos vendidos (si aplica)
-                                if (record.productsSoldCount > 0 || record.productsSoldAmount > 0.0) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    DetailSectionRow(
-                                        icon = Icons.Default.Inventory2,
-                                        iconColor = Color(0xFF7B1FA2),
-                                        title = "Productos disponibles vendidos",
-                                        amount = currencyFormat.format(record.productsSoldAmount),
-                                        description = "${record.productsSoldCount} unidad(es) vendidas (${record.productsSoldSummary})"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // If selected day is TODAY, also show the live progress of today's active route!
-                if (isSelectedDayToday) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                if (hasDayData) {
+                    // 1. Resumen Financiero del Día
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -583,96 +628,469 @@ fun DailyCalendarDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF2E7D32))
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF2E7D32),
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Ruta en Curso (Hoy)",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        text = "Balance del Día",
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = "Total: ${currencyFormat.format(dayGrandTotal)}",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // 1. Dinero que yo recogí principalmente
+                            DetailSectionRow(
+                                icon = Icons.Default.Person,
+                                iconColor = MaterialTheme.colorScheme.primary,
+                                title = "Dinero que recolecté principalmente",
+                                amount = currencyFormat.format(dayMyCollected),
+                                description = "${selectedDayClients.size} clientes atendidos"
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // 2. Dinero recolectado por cada ayudante
+                            DetailSectionRow(
+                                icon = Icons.Default.Group,
+                                iconColor = Color(0xFF0277BD),
+                                title = "Dinero que me dio cada ayudante",
+                                amount = currencyFormat.format(dayHelpersCollected),
+                                description = if (dayHelpersSummary.isNotBlank()) dayHelpersSummary else "Sin entregas de ayudantes"
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // 3. Dinero que liquidé
+                            DetailSectionRow(
+                                icon = Icons.Default.ReceiptLong,
+                                iconColor = Color(0xFF2E7D32),
+                                title = "Dinero liquidado",
+                                amount = currencyFormat.format(dayLiquidatedAmount),
+                                description = if (dayLiquidatedSummary.isNotBlank()) dayLiquidatedSummary else "Sin liquidaciones registradas"
+                            )
+
+                            if (daySoldProductsCount > 0 || daySoldProductsAmount > 0.0) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                DetailSectionRow(
+                                    icon = Icons.Default.Inventory2,
+                                    iconColor = Color(0xFF7B1FA2),
+                                    title = "Productos disponibles vendidos",
+                                    amount = currencyFormat.format(daySoldProductsAmount),
+                                    description = "$daySoldProductsCount unidad(es) ($daySoldProductsSummary)"
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 2. FOTOS TOMADAS EN EL DÍA
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Fotos tomadas en el día",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = "${clientsWithPhotos.size} foto(s)",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            if (clientsWithPhotos.isNotEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(clientsWithPhotos, key = { it.id }) { client ->
+                                        val bitmap = remember(client.giftPhotoFileName) {
+                                            if (!client.giftPhotoFileName.isNullOrBlank()) {
+                                                val file = File(context.filesDir, "gift_photos/${client.giftPhotoFileName}")
+                                                if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                                            } else null
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            tonalElevation = 2.dp,
+                                            modifier = Modifier
+                                                .width(110.dp)
+                                                .clickable {
+                                                    if (bitmap != null) {
+                                                        viewingPhotoBitmap = bitmap
+                                                        viewingPhotoClientName = client.name
+                                                    }
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(6.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                if (bitmap != null) {
+                                                    Image(
+                                                        bitmap = bitmap.asImageBitmap(),
+                                                        contentDescription = "Foto de ${client.name}",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(90.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                    )
+                                                } else {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                                        modifier = Modifier.size(90.dp)
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.CardGiftcard,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(32.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = client.name,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                Text(
+                                                    text = "Toca para ver",
+                                                    fontSize = 9.sp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "No se registraron fotos u obsequios para este día.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 3. RECHAZOS DEL DÍA
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (clientsWithRejections.isNotEmpty()) Color(0xFFFFEBEE) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = if (clientsWithRejections.isNotEmpty()) Color(0xFFC62828) else MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Rechazos del Día",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (clientsWithRejections.isNotEmpty()) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (clientsWithRejections.isNotEmpty()) Color(0xFFC62828) else Color(0xFF2E7D32)
+                                ) {
+                                    Text(
+                                        text = "${clientsWithRejections.size} rechazo(s)",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            if (clientsWithRejections.isNotEmpty()) {
+                                clientsWithRejections.forEach { client ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = client.name,
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color(0xFFB71C1C)
+                                                )
+                                                Text(
+                                                    text = "Cobrado: ${currencyFormat.format(client.amountPaid)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (client.rejectedProduct.isNotBlank()) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = "Producto rechazado: ${client.rejectedProduct}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color(0xFFC62828),
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "✓ ¡Excelente! No se registraron rechazos en esta fecha.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF2E7D32),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 4. CLIENTES ATENDIDOS ESE DÍA
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Group,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Clientes Atendidos ese Día",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleSmall
                                     )
                                 }
                                 Text(
-                                    text = "En tiempo real",
+                                    text = "${selectedDayClients.size} atendido(s)",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF2E7D32),
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Live metrics for today
-                            val liveMyCollected = currentClients.sumOf { it.amountPaid }
-                            val liveHelpersTotal = helperProfiles.sumOf { it.totalReceived }
-                            val liveRejectedClients = currentClients.filter { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
-                            val liveLiquidations = cashLiquidations.filter { it.cycleId == activeCycle?.id }
-                            val liveLiquidatedAmount = liveLiquidations.sumOf { it.amount }
-
-                            DetailSectionRow(
-                                icon = Icons.Default.Person,
-                                iconColor = MaterialTheme.colorScheme.primary,
-                                title = "Dinero que llevo recolectado (Principal)",
-                                amount = currencyFormat.format(liveMyCollected),
-                                description = "${currentClients.size} clientes registrados en la ruta actual"
-                            )
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            DetailSectionRow(
-                                icon = Icons.Default.Group,
-                                iconColor = Color(0xFF0277BD),
-                                title = "Dinero acumulado por ayudantes hoy",
-                                amount = currencyFormat.format(liveHelpersTotal),
-                                description = if (helperProfiles.isNotEmpty()) {
-                                    helperProfiles.joinToString("; ") { "${it.name}: ${currencyFormat.format(it.totalReceived)}" }
-                                } else {
-                                    "Sin ayudantes registrados en este momento"
-                                }
-                            )
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            DetailSectionRow(
-                                icon = Icons.Default.Warning,
-                                iconColor = if (liveRejectedClients.isNotEmpty()) Color(0xFFC62828) else MaterialTheme.colorScheme.outline,
-                                title = "Clientes que han rechazado hoy",
-                                amount = "${liveRejectedClients.size} rechazo(s)",
-                                description = if (liveRejectedClients.isNotEmpty()) {
-                                    liveRejectedClients.joinToString("; ") { c ->
-                                        val prod = if (c.rejectedProduct.isNotBlank()) " (Rechazó: ${c.rejectedProduct})" else ""
-                                        "${c.name}$prod"
+                            if (selectedDayClients.isNotEmpty()) {
+                                selectedDayClients.forEachIndexed { idx, client ->
+                                    val clientBitmap = remember(client.giftPhotoFileName) {
+                                        if (!client.giftPhotoFileName.isNullOrBlank()) {
+                                            val file = File(context.filesDir, "gift_photos/${client.giftPhotoFileName}")
+                                            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                                        } else null
                                     }
-                                } else {
-                                    "No hay rechazos registrados en la jornada de hoy ✓"
-                                },
-                                isWarning = liveRejectedClients.isNotEmpty()
-                            )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            // Optional photo thumbnail on the left
+                                            if (clientBitmap != null) {
+                                                Image(
+                                                    bitmap = clientBitmap.asImageBitmap(),
+                                                    contentDescription = "Foto",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(42.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable {
+                                                            viewingPhotoBitmap = clientBitmap
+                                                            viewingPhotoClientName = client.name
+                                                        }
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                            } else {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    modifier = Modifier.size(34.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = "${idx + 1}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                            }
 
-                            DetailSectionRow(
-                                icon = Icons.Default.ReceiptLong,
-                                iconColor = Color(0xFF2E7D32),
-                                title = "Dinero liquidado hoy",
-                                amount = currencyFormat.format(liveLiquidatedAmount),
-                                description = if (liveLiquidations.isNotEmpty()) {
-                                    liveLiquidations.joinToString("; ") { "${if (it.type == "PARTIAL") "Parcial" else "Total"}: ${currencyFormat.format(it.amount)}" }
-                                } else {
-                                    "Aún no se han realizado liquidaciones en la ruta actual"
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = client.name,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = currencyFormat.format(client.amountPaid),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+
+                                                Spacer(modifier = Modifier.height(2.dp))
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "Hora: ${timeFormat.format(Date(client.timestamp))}" +
+                                                                if (client.address.isNotBlank()) " • ${client.address}" else "",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+
+                                                    if (client.pendingBalance > 0) {
+                                                        Text(
+                                                            text = "Debe: ${currencyFormat.format(client.pendingBalance)}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color(0xFFC62828)
+                                                        )
+                                                    }
+                                                }
+
+                                                if (client.deliveryStatus == DeliveryStatus.HAS_REJECTIONS) {
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = "⚠️ Rechazó: ${client.rejectedProduct.ifBlank { "Producto" }}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFFC62828)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            )
+                            } else {
+                                Text(
+                                    text = "No se encontraron clientes registrados para esta fecha.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
-                }
-
-                // If selected day has neither closed records nor today's active data
-                if (selectedDayRecords.isEmpty() && !isSelectedDayToday) {
+                } else {
+                    // Empty state when day has no history and is not active today
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
@@ -703,7 +1121,7 @@ fun DailyCalendarDialog(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "No se encontraron rutas terminadas para el $selectedDateDisplay. Selecciona en el calendario un día con punto verde para consultar sus datos.",
+                                text = "No se encontraron rutas para el $selectedDateDisplay. Selecciona en el calendario un día con punto verde para consultar sus clientes, fotos, rechazos y ayudantes.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -720,6 +1138,64 @@ fun DailyCalendarDialog(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Cerrar Calendario")
+                }
+            }
+        }
+    }
+
+    // Full-size Photo Viewer Dialog
+    if (viewingPhotoBitmap != null) {
+        Dialog(
+            onDismissRequest = { viewingPhotoBitmap = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Foto: $viewingPhotoClientName",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = { viewingPhotoBitmap = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "Cerrar foto")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Image(
+                        bitmap = viewingPhotoBitmap!!.asImageBitmap(),
+                        contentDescription = "Foto completa",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 400.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = { viewingPhotoBitmap = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Cerrar")
+                    }
                 }
             }
         }

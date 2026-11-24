@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -44,8 +45,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.HelperProfile
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import java.text.NumberFormat
@@ -62,6 +65,7 @@ fun GreetingSummaryCard(
     completeDeliveries: Int,
     rejectedDeliveries: Int,
     availableProductsCount: Int,
+    helperProfiles: List<HelperProfile> = emptyList(),
     onAddClientClick: () -> Unit,
     onLiquidateClick: () -> Unit,
     onFinishDayClick: () -> Unit,
@@ -141,18 +145,21 @@ fun GreetingSummaryCard(
                 }
             }
 
+            val helpersTotal = remember(helperProfiles) { helperProfiles.sumOf { it.totalReceived } }
+            val grandTotalCash = remember(totalCollected, helpersTotal) { totalCollected + helpersTotal }
+
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Dual Financial Highlight: Total Cobrado & Saldo Pendiente
+            // Dual Financial Highlight: Dinero que he recogido & Dinero de Ayudantes
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Total Cobrado Box
+                // Dinero que he recogido principalmente Box
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.weight(1.1f),
+                    modifier = Modifier.weight(1f),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(
@@ -160,12 +167,13 @@ fun GreetingSummaryCard(
                         horizontalAlignment = Alignment.Start
                     ) {
                         Text(
-                            text = "TOTAL COBRADO",
+                            text = "MI RECAUDO (PRINCIPAL)",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 10.sp
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = currencyFormat.format(totalCollected),
                             style = MaterialTheme.typography.titleLarge,
@@ -173,18 +181,18 @@ fun GreetingSummaryCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Suma acumulada",
+                            text = "Cobrado por mí",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                // Saldo Pendiente Box
+                // Dinero de ayudantes Box
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (totalPending > 0) Color(0xFFFFF3E0) else MaterialTheme.colorScheme.surface
+                        containerColor = if (helpersTotal > 0) Color(0xFFE1F5FE) else MaterialTheme.colorScheme.surface
                     ),
                     modifier = Modifier.weight(1f),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -195,31 +203,169 @@ fun GreetingSummaryCard(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.MoneyOff,
+                                imageVector = Icons.Default.Group,
                                 contentDescription = null,
-                                tint = if (totalPending > 0) Color(0xFFE65100) else MaterialTheme.colorScheme.outline,
+                                tint = Color(0xFF0277BD),
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "SALDO PENDIENTE",
+                                text = "DE AYUDANTES",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (totalPending > 0) Color(0xFFE65100) else MaterialTheme.colorScheme.outline
+                                color = Color(0xFF0277BD),
+                                fontSize = 10.sp
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = currencyFormat.format(totalPending),
+                            text = currencyFormat.format(helpersTotal),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (totalPending > 0) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface
+                            color = Color(0xFF01579B)
                         )
                         Text(
-                            text = "Por cobrar / fiado",
+                            text = if (helperProfiles.isNotEmpty()) "${helperProfiles.size} ayudante(s)" else "Sin ayudantes",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            // Desglose de cada ayudante si existen
+            if (helperProfiles.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Group,
+                                contentDescription = null,
+                                tint = Color(0xFF0277BD),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Dinero que cada ayudante me está entregando:",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            helperProfiles.forEach { helper ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFE1F5FE),
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${helper.name}: ",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF01579B)
+                                        )
+                                        Text(
+                                            text = currencyFormat.format(helper.totalReceived),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF0277BD)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Sub-row: Gran Total Recaudado (Mío + Ayudantes) & Saldo Pendiente
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Gran Total
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFE8F5E9),
+                    modifier = Modifier.weight(1.1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color(0xFF2E7D32),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                text = "TOTAL EN MANO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1B5E20)
+                            )
+                            Text(
+                                text = currencyFormat.format(grandTotalCash),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF2E7D32)
+                            )
+                        }
+                    }
+                }
+
+                // Saldo Pendiente
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (totalPending > 0) Color(0xFFFFEBEE) else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoneyOff,
+                            contentDescription = null,
+                            tint = if (totalPending > 0) Color(0xFFC62828) else MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                text = "POR COBRAR",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (totalPending > 0) Color(0xFFB71C1C) else MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = currencyFormat.format(totalPending),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (totalPending > 0) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -239,7 +385,7 @@ fun GreetingSummaryCard(
                     modifier = Modifier.weight(1f)
                 )
                 MetricChip(
-                    title = "Disponibles",
+                    title = "Stock",
                     value = availableProductsCount.toString(),
                     icon = Icons.Default.Inventory2,
                     color = Color(0xFF0277BD),
@@ -367,10 +513,11 @@ fun GreetingSummaryCard(
                 FilledTonalButton(
                     onClick = onProductsClick,
                     modifier = Modifier
-                        .weight(1.3f)
+                        .weight(1.25f)
                         .height(42.dp)
                         .testTag("products_available_button"),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Inventory2,
@@ -378,47 +525,57 @@ fun GreetingSummaryCard(
                         modifier = Modifier.size(17.dp),
                         tint = Color(0xFF0277BD)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Productos ($availableProductsCount)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        "Productos",
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 FilledTonalButton(
                     onClick = onVoiceClick,
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(0.75f)
                         .height(42.dp)
                         .testTag("voice_command_button"),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Icon(imageVector = Icons.Default.Mic, contentDescription = "Voz", modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Voz", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Voz", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Medium)
                 }
 
                 OutlinedButton(
                     onClick = onExportPdfClick,
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(0.75f)
                         .height(42.dp)
                         .testTag("export_pdf_button"),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Icon(imageVector = Icons.Default.PictureAsPdf, contentDescription = "PDF", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("PDF", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("PDF", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Medium)
                 }
 
                 OutlinedButton(
                     onClick = onExportCsvClick,
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(0.75f)
                         .height(42.dp)
                         .testTag("export_excel_button"),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Icon(imageVector = Icons.Default.TableChart, contentDescription = "Excel", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Excel", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Excel", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -458,6 +615,9 @@ private fun MetricChip(
                     text = title,
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

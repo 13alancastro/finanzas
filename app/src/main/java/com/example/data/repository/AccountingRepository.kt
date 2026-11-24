@@ -226,6 +226,32 @@ class AccountingRepository(private val database: AppDatabase) {
 
                 val insertedId = dailyCollectionDao.insert(record)
 
+                // Cerrar el ciclo actual y marcarlo terminado para preservar sus clientes
+                val currentCycle = cycleDao.getCycleById(cycleId)
+                if (currentCycle != null) {
+                    val closedCycle = currentCycle.copy(
+                        status = "COMPLETED",
+                        endTime = System.currentTimeMillis(),
+                        totalCollected = myCollected,
+                        totalPending = clients.sumOf { it.pendingBalance },
+                        totalClients = clients.size,
+                        completeDeliveries = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED },
+                        rejectedDeliveries = rejectedCount,
+                        notes = "Ruta terminada el $dateKey"
+                    )
+                    cycleDao.updateCycle(closedCycle)
+
+                    // Iniciar nuevo ciclo en blanco para la siguiente jornada ("vuelve mañana")
+                    val nextCycleCount = cycleDao.countCycles(accountId) + 1
+                    val newCycle = WorkCycle(
+                        userAccountId = accountId,
+                        cycleNumber = nextCycleCount,
+                        title = "Ruta #$nextCycleCount",
+                        status = "ACTIVE"
+                    )
+                    cycleDao.insertCycle(newCycle)
+                }
+
                 // 4. Luego de dar clic en terminar ruta: los perfiles se eliminan y valores quedan en cero
                 helperDao.deleteAllContributionsForAccount(accountId)
                 helperDao.deleteAllProfilesForAccount(accountId)
@@ -263,10 +289,20 @@ class AccountingRepository(private val database: AppDatabase) {
         require(newBalance >= 0.0) { "El saldo no puede ser negativo" }
         withContext(Dispatchers.IO) {
             database.withTransaction {
+                val current = helperDao.getProfileById(profileId)
+                val previousBalance = current?.totalReceived ?: 0.0
                 helperDao.updateProfileBalance(profileId, newBalance)
-                helperDao.insertContribution(
-                    HelperContribution(helperProfileId = profileId, amount = newBalance, timestamp = System.currentTimeMillis())
-                )
+                // Registrar solo la diferencia para no inflar el historial de aportes.
+                val delta = newBalance - previousBalance
+                if (delta != 0.0) {
+                    helperDao.insertContribution(
+                        HelperContribution(
+                            helperProfileId = profileId,
+                            amount = delta,
+                            timestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
             }
         }
     }
@@ -401,6 +437,14 @@ class AccountingRepository(private val database: AppDatabase) {
     suspend fun getCycleClients(cycleId: Long): List<ClientRecord> {
         return withContext(Dispatchers.IO) {
             clientDao.getClientsForCycle(cycleId)
+        }
+    }
+
+    fun getAllClientsForAccountFlow(accountId: Long) = clientDao.getAllClientsForAccountFlow(accountId)
+
+    suspend fun getAllClientsForAccount(accountId: Long): List<ClientRecord> {
+        return withContext(Dispatchers.IO) {
+            clientDao.getAllClientsForAccount(accountId)
         }
     }
 }

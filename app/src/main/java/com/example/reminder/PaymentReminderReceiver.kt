@@ -51,7 +51,8 @@ class PaymentReminderReceiver : BroadcastReceiver() {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.misaldo_logo)
+            .setSmallIcon(R.drawable.ic_stat_cocacola)
+            .setColor(0xFFD81A24.toInt())
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$content\nToca para abrir Coca-cola y registrar el pago."))
@@ -65,7 +66,9 @@ class PaymentReminderReceiver : BroadcastReceiver() {
 
         try {
             val notificationManager = NotificationManagerCompat.from(context)
-            notificationManager.notify(clientId.toInt(), notification)
+            if (notificationManager.areNotificationsEnabled()) {
+                notificationManager.notify(clientId.toInt(), notification)
+            }
         } catch (_: SecurityException) {
             // Handled gracefully if notifications are blocked
         }

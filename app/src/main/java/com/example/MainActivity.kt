@@ -1,8 +1,13 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -13,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -77,6 +83,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -111,7 +118,8 @@ class MainActivity : ComponentActivity() {
 
         val database = AppDatabase.getInstance(applicationContext)
         val repository = AccountingRepository(database)
-        val viewModelFactory = AccountingViewModel.Factory(repository)
+        val prefs = getSharedPreferences(AccountingViewModel.PREFS_NAME, Context.MODE_PRIVATE)
+        val viewModelFactory = AccountingViewModel.Factory(repository, prefs)
 
         setContent {
             val viewModel: AccountingViewModel = viewModel(factory = viewModelFactory)
@@ -163,6 +171,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val isAddEditOpen by viewModel.isAddEditClientOpen.collectAsState()
     val editingClient by viewModel.editingClient.collectAsState()
     val voiceDraft by viewModel.voiceDraftText.collectAsState()
+    val voiceDraftName by viewModel.voiceDraftName.collectAsState()
+    val voiceDraftAmount by viewModel.voiceDraftAmount.collectAsState()
     val isLiquidationOpen by viewModel.isLiquidationOpen.collectAsState()
     val liquidationError by viewModel.liquidationError.collectAsState()
     val liquidationSuccessMessage by viewModel.liquidationSuccessMessage.collectAsState()
@@ -177,7 +187,10 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val isCalendarOpen by viewModel.isCalendarOpen.collectAsState()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
     val lastLiquidatedCycle by viewModel.lastLiquidatedCycle.collectAsState()
+    val allAccountClients by viewModel.allAccountClients.collectAsState()
     var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showRestTomorrowDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var finishedRecordSummary by remember { androidx.compose.runtime.mutableStateOf<com.example.data.model.DailyCollectionRecord?>(null) }
 
     // Calculated metrics
     val totalCollected = remember(rawCycleClients) { rawCycleClients.sumOf { it.amountPaid } }
@@ -240,6 +253,28 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         }
     }
 
+    // Restaurar un respaldo (.zip) desde el selector de archivos del sistema
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.restoreBackup(
+                context = context,
+                uri = uri,
+                onSuccess = {
+                    Toast.makeText(context, "Respaldo restaurado. Reiniciando la app...", Toast.LENGTH_LONG).show()
+                    restartApp(context)
+                },
+                onError = { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+    }
+
+    // Las alarmas de cobro necesitan permiso de notificaciones en Android 13+
+    RequestNotificationPermission()
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -254,20 +289,28 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                             painter = painterResource(id = R.drawable.cocacola_logo),
                             contentDescription = "Logo Coca-cola",
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(30.dp)
                                 .clip(RoundedCornerShape(8.dp))
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
                                 text = "Coca-cola",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Ventas & Cobranza",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -296,7 +339,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Stock ($availableProductsCount)",
+                                text = "$availableProductsCount",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF01579B)
@@ -378,7 +421,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Notice banner if a cycle was just liquidated
@@ -431,6 +474,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     completeDeliveries = completeDeliveries,
                     rejectedDeliveries = rejectedDeliveries,
                     availableProductsCount = availableProductsCount,
+                    helperProfiles = helperProfiles,
                     onAddClientClick = { viewModel.openAddClientDialog() },
                     onLiquidateClick = { viewModel.openLiquidationDialog() },
                     onFinishDayClick = { showFinishRouteConfirm = true },
@@ -625,6 +669,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         AddEditClientDialog(
             clientToEdit = editingClient,
             voiceDraft = voiceDraft,
+            voiceDraftName = voiceDraftName,
+            voiceDraftAmount = voiceDraftAmount,
             availableProducts = availableProducts,
             onDismiss = { viewModel.closeAddEditClientDialog() },
             onSaveBitmap = { ctx, bmp -> viewModel.saveGiftPhoto(ctx, bmp) },
@@ -741,7 +787,10 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.finishRoute()
+                        viewModel.finishRoute { record ->
+                            finishedRecordSummary = record
+                            showRestTomorrowDialog = true
+                        }
                         showFinishRouteConfirm = false
                     }
                 ) {
@@ -751,6 +800,70 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showFinishRouteConfirm = false }) {
                     Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showRestTomorrowDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRestTomorrowDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🌙", fontSize = 26.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("¡Ruta Terminada!", fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Que tengas un buen día, nos vemos mañana 😊",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Has cerrado la ruta de hoy con éxito. Todo el dinero recolectado, los clientes atendidos, las fotos y las entregas de ayudantes quedaron guardados en el historial del Calendario Diario.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            val myAmount = finishedRecordSummary?.myCollectedAmount ?: totalCollected
+                            val helperAmount = finishedRecordSummary?.helpersCollectedAmount ?: helperProfiles.sumOf { it.totalReceived }
+                            val grandTotal = finishedRecordSummary?.totalCollected ?: (myAmount + helperAmount)
+
+                            Text("• Dinero que recolecté principalmente: ${currencyFormat.format(myAmount)}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text("• Dinero entregado por ayudantes: ${currencyFormat.format(helperAmount)}", fontWeight = FontWeight.Bold, color = Color(0xFF0277BD), style = MaterialTheme.typography.bodySmall)
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text("• Gran Total del día: ${currencyFormat.format(grandTotal)}", fontWeight = FontWeight.ExtraBold, color = Color(0xFF2E7D32), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRestTomorrowDialog = false
+                        viewModel.openCalendarDialog()
+                    }
+                ) {
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ver Historial en Calendario")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showRestTomorrowDialog = false }) {
+                    Text("Aceptar / Descansar")
                 }
             }
         )
@@ -771,9 +884,26 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             dailyCollections = dailyCollections,
             activeCycle = activeCycle,
             currentClients = rawCycleClients,
+            allAccountClients = allAccountClients,
             helperProfiles = helperProfiles,
             cashLiquidations = cashLiquidations,
             soldProducts = soldProducts,
+            onExportDailyPdf = { dateTitle, dateOnly, myCollected, helpersCollected, helpersSummary, liquidatedAmount, liquidatedSummary, productsSoldCount, productsSoldAmount, productsSoldSummary, clients ->
+                viewModel.exportDailyReportPdf(
+                    context = context,
+                    dateTitle = dateTitle,
+                    dateOnly = dateOnly,
+                    myCollected = myCollected,
+                    helpersCollected = helpersCollected,
+                    helpersSummary = helpersSummary,
+                    liquidatedAmount = liquidatedAmount,
+                    liquidatedSummary = liquidatedSummary,
+                    productsSoldCount = productsSoldCount,
+                    productsSoldAmount = productsSoldAmount,
+                    productsSoldSummary = productsSoldSummary,
+                    clients = clients
+                )
+            },
             onDismiss = { viewModel.closeCalendarDialog() }
         )
     }
@@ -794,7 +924,65 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         SettingsDialog(
             currentThemeMode = themeMode,
             onSelectThemeMode = { viewModel.setThemeMode(it) },
-            onDismiss = { viewModel.closeSettingsDialog() }
+            onDismiss = { viewModel.closeSettingsDialog() },
+            onExportBackup = {
+                viewModel.exportBackup(context) { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            },
+            onRestoreBackup = {
+                restoreBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            }
         )
     }
+}
+
+/**
+ * Pide el permiso de notificaciones (Android 13+) la primera vez que se abre la
+ * app. Sin este permiso las alarmas de cobro se programan pero no se muestran.
+ */
+@Composable
+private fun RequestNotificationPermission() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences(AccountingViewModel.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        prefs.edit().putBoolean("notifications_requested", true).apply()
+        if (!granted) {
+            Toast.makeText(
+                context,
+                "Sin permiso de notificaciones las alarmas de cobro no sonarán. Puedes activarlo en los ajustes del teléfono.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        val alreadyAsked = prefs.getBoolean("notifications_requested", false)
+        if (!granted && !alreadyAsked) {
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+}
+
+/** Reinicia la app en un proceso limpio (necesario tras restaurar un respaldo). */
+private fun restartApp(context: Context) {
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (intent != null) context.startActivity(intent)
+    // Se deja un instante para que el sistema alcance a lanzar la nueva pantalla.
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        Process.killProcess(Process.myPid())
+    }, 800)
 }
