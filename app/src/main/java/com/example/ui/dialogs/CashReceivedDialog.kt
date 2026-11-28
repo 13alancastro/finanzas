@@ -46,7 +46,7 @@ import java.util.Locale
  */
 @Composable
 fun CashReceivedDialog(
-    amount: Double,
+    cobroAmount: Double?,
     monedaValue: Long,
     monedaMyTotal: Long,
     monedaHelpersTotal: Long,
@@ -54,7 +54,9 @@ fun CashReceivedDialog(
     fromHelpers: Boolean,
     onDismiss: () -> Unit
 ) {
-    val cobroConTresDecimales = remember(amount) { String.format(Locale.US, "$%.3f", amount) }
+    val cobroConTresDecimales = remember(cobroAmount) {
+        cobroAmount?.let { String.format(Locale.US, "$%.3f", it) }
+    }
     val monedaAcumulada = monedaMyTotal + monedaHelpersTotal
 
     Dialog(
@@ -98,11 +100,19 @@ fun CashReceivedDialog(
                     color = Color(0xFF2E7D32)
                 )
 
-                Text(
-                    text = "Valor fraccionario del cobro $cobroConTresDecimales",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (cobroConTresDecimales != null) {
+                    Text(
+                        text = "Valor del cobro $cobroConTresDecimales",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = "Moneda registrada",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -198,5 +208,86 @@ private fun FilaMoneda(
             fontWeight = FontWeight.ExtraBold,
             color = color
         )
+    }
+}
+
+/**
+ * Ventana "MONEDA" que se abre desde la pantalla principal para consultar en
+ * cualquier momento cuanta moneda se ha recaudado.
+ */
+@Composable
+fun MonedaTotalesDialog(
+    monedaMyTotal: Long,
+    monedaHelpersTotal: Long,
+    onDismiss: () -> Unit
+) {
+    val total = monedaMyTotal + monedaHelpersTotal
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .padding(16.dp)
+                .testTag("moneda_totales_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFFE8F5E9),
+                    modifier = Modifier.size(60.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Payments,
+                        contentDescription = null,
+                        tint = Color(0xFF2E7D32),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    "MONEDA",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF2E7D32)
+                )
+                Text(
+                    "Resumen de moneda recaudada",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        FilaMoneda("Mi recaudo", formatearMoneda(monedaMyTotal), Color(0xFF2E7D32))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FilaMoneda("Ayudantes", formatearMoneda(monedaHelpersTotal), Color(0xFF0277BD))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilaMoneda("TOTAL MONEDA", formatearMoneda(total), MaterialTheme.colorScheme.onSurface, bold = true)
+                    }
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cerrar")
+                }
+            }
+        }
     }
 }

@@ -79,6 +79,7 @@ fun GreetingSummaryCard(
     onLiquidateClick: () -> Unit,
     onFinishDayClick: () -> Unit,
     onHelpersClick: () -> Unit,
+    onMonedaClick: () -> Unit,
     onCalendarClick: () -> Unit,
     onProductsClick: () -> Unit,
     onExportPdfClick: () -> Unit,
@@ -508,6 +509,19 @@ fun GreetingSummaryCard(
                     Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Ayudantes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+
+                FilledTonalButton(
+                    onClick = onMonedaClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("moneda_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(17.dp), tint = Color(0xFF2E7D32))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Moneda", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF2E7D32))
                 }
 
                 Button(

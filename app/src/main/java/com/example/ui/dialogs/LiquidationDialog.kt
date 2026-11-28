@@ -74,7 +74,7 @@ fun LiquidationDialog(
     helperProfiles: List<HelperProfile>,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onConfirmLiquidation: (type: String, amount: Double, notes: String, includeHelpers: Boolean) -> Unit,
+    onConfirmLiquidation: (type: String, amount: Double, notes: String, includeHelpers: Boolean, moneda: Long) -> Unit,
     onClearError: () -> Unit,
     onExportPdf: () -> Unit,
     onExportCsv: () -> Unit
@@ -84,6 +84,8 @@ fun LiquidationDialog(
     var notes by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("TOTAL") }
     var partialAmountText by remember { mutableStateOf("") }
+    var efectivoText by remember { mutableStateOf("") }
+    var monedaText by remember { mutableStateOf("") }
     var showHelpersPrompt by remember { mutableStateOf(false) }
 
     val totalAmount = remember(clients) { clients.sumOf { it.amountPaid } }
@@ -101,6 +103,7 @@ fun LiquidationDialog(
     val helpersRemaining = (helpersTotal - helpersDeliveredAmount).coerceAtLeast(0.0)
     val hasHelpersMoney = helpersRemaining > 0.005
     val partialAmount = partialAmountText.replace(',', '.').toDoubleOrNull()
+    val monedaEntregada = monedaText.replace(',', '.').toDoubleOrNull()?.toLong() ?: 0L
     val validPartialAmount = partialAmount != null && partialAmount > 0.0 && partialAmount <= amountToDeliver + 0.005
     val totalClients = clients.size
     val completeCount = remember(clients) { clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED } }
@@ -294,6 +297,48 @@ fun LiquidationDialog(
                                 "Se registrará y entregará todo este saldo; luego se cerrará el ciclo.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Opciones para registrar la entrega: Efectivo y Moneda
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            "¿Cómo vas a entregar este dinero?",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = efectivoText,
+                                onValueChange = { efectivoText = it },
+                                label = { Text("Efectivo", fontSize = 11.sp) },
+                                prefix = { Text("$ ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f).testTag("liquidation_cash_input")
+                            )
+                            OutlinedTextField(
+                                value = monedaText,
+                                onValueChange = { monedaText = it },
+                                label = { Text("Moneda", fontSize = 11.sp) },
+                                placeholder = { Text("0") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f).testTag("liquidation_moneda_input")
                             )
                         }
                     }
@@ -599,7 +644,7 @@ fun LiquidationDialog(
                                 showHelpersPrompt = true
                             } else {
                                 val amount = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                                onConfirmLiquidation(selectedType, amount, notes, false)
+                                onConfirmLiquidation(selectedType, amount, notes, false, monedaEntregada)
                             }
                         },
                         modifier = Modifier
@@ -648,7 +693,7 @@ fun LiquidationDialog(
                     onClick = {
                         showHelpersPrompt = false
                         val base = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                        onConfirmLiquidation(selectedType, base, notes, true)
+                        onConfirmLiquidation(selectedType, base, notes, true, monedaEntregada)
                     }
                 ) {
                     Text("Sí, sumar")
@@ -659,7 +704,7 @@ fun LiquidationDialog(
                     onClick = {
                         showHelpersPrompt = false
                         val base = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                        onConfirmLiquidation(selectedType, base, notes, false)
+                        onConfirmLiquidation(selectedType, base, notes, false, monedaEntregada)
                     }
                 ) {
                     Text("No, solo mi dinero")

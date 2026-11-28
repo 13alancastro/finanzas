@@ -118,7 +118,8 @@ fun AddEditClientDialog(
         deliveryStatus: DeliveryStatus,
         rejectedProduct: String,
         hasGift: Boolean,
-        giftPhotoFileName: String?
+        giftPhotoFileName: String?,
+        moneda: Long
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -146,6 +147,9 @@ fun AddEditClientDialog(
     var paymentMethod by remember {
         mutableStateOf(clientToEdit?.paymentMethod ?: PaymentMethod.CASH)
     }
+
+    // Moneda (monedas del cobro) que se suma al recaudo principal
+    var monedaText by remember { mutableStateOf("") }
 
     // Pending Balance and Payment Reminder Alarm states
     var hasPendingBalance by remember {
@@ -416,6 +420,22 @@ fun AddEditClientDialog(
                         .testTag("client_amount_input"),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Campo de MONEDA: cuantas monedas (valores despues del punto) se recaudaron
+                OutlinedTextField(
+                    value = monedaText,
+                    onValueChange = { monedaText = it },
+                    label = { Text("Moneda del cobro (ej: 500)") },
+                    prefix = { Text("$ ") },
+                    placeholder = { Text("0") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("client_moneda_input")
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -880,6 +900,7 @@ fun AddEditClientDialog(
                             // Acepta coma o punto como separador decimal (valores fraccionados)
                             val parsedAmount = if (amountPaidText.isBlank()) 0.0 else amountPaidText.replace(',', '.').toDoubleOrNull()
                             val parsedPending = if (hasPendingBalance) (pendingBalanceText.replace(',', '.').toDoubleOrNull() ?: 0.0) else 0.0
+                            val parsedMoneda = monedaText.replace(',', '.').toDoubleOrNull()?.toLong() ?: 0L
                             var valid = true
 
                             if (name.isBlank()) {
@@ -906,7 +927,8 @@ fun AddEditClientDialog(
                                     deliveryStatus,
                                     rejectedProduct,
                                     hasGift,
-                                    giftPhotoFileName
+                                    giftPhotoFileName,
+                                    parsedMoneda
                                 )
                             }
                         },

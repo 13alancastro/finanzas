@@ -71,7 +71,7 @@ fun HelpersDialog(
     onUpdateProfileName: (profileId: Long, newName: String) -> Unit,
     onUpdateProfileBalance: (profileId: Long, cashBalance: Double, walletBalance: Double) -> Unit,
     onDeleteProfile: (profileId: Long) -> Unit,
-    onAddMoney: (profileId: Long, amount: Double, paymentMethod: PaymentMethod) -> Unit,
+    onAddMoney: (profileId: Long, amount: Double, paymentMethod: PaymentMethod, monedas: Long) -> Unit,
     onShowTotals: () -> Unit,
     onClearError: () -> Unit
 ) {
@@ -242,7 +242,7 @@ fun HelpersDialog(
                                 onUpdateName = { newNameVal -> onUpdateProfileName(profile.id, newNameVal) },
                                 onUpdateBalance = { cash, wallet -> onUpdateProfileBalance(profile.id, cash, wallet) },
                                 onDelete = { onDeleteProfile(profile.id) },
-                                onAddMoney = { amount, method -> onAddMoney(profile.id, amount, method) },
+                                onAddMoney = { amount, method, monedas -> onAddMoney(profile.id, amount, method, monedas) },
                                 onClearError = onClearError
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -268,12 +268,14 @@ private fun HelperProfileCard(
     onUpdateName: (String) -> Unit,
     onUpdateBalance: (cash: Double, wallet: Double) -> Unit,
     onDelete: () -> Unit,
-    onAddMoney: (amount: Double, paymentMethod: PaymentMethod) -> Unit,
+    onAddMoney: (amount: Double, paymentMethod: PaymentMethod, monedas: Long) -> Unit,
     onClearError: () -> Unit
 ) {
     val currency = remember { NumberFormat.getCurrencyInstance(Locale.US) }
     var amountToAddText by remember(profile.id) { mutableStateOf("") }
+    var monedasText by remember(profile.id) { mutableStateOf("") }
     val parsedAmountToAdd = amountToAddText.replace(',', '.').toDoubleOrNull()
+    val parsedMonedas = monedasText.replace(',', '.').toDoubleOrNull()?.toLong() ?: 0L
 
     var isEditingName by remember { mutableStateOf(false) }
     var editedName by remember(profile.name) { mutableStateOf(profile.name) }
@@ -633,6 +635,12 @@ private fun HelperProfileCard(
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Monto que me entrega el ayudante:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -640,23 +648,40 @@ private fun HelperProfileCard(
                 OutlinedTextField(
                     value = amountToAddText,
                     onValueChange = { amountToAddText = it; onClearError() },
-                    placeholder = { Text("Monto a sumar") },
+                    label = { Text(if (selectedPaymentMethod == PaymentMethod.CASH) "Efectivo" else "Wallet", fontSize = 11.sp) },
                     prefix = { Text("$ ") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
-                        .weight(1.3f)
+                        .weight(1.1f)
                         .testTag("helper_amount_${profile.id}")
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                OutlinedTextField(
+                    value = monedasText,
+                    onValueChange = { monedasText = it; onClearError() },
+                    label = { Text("Monedas", fontSize = 11.sp) },
+                    placeholder = { Text("0") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .testTag("helper_monedas_${profile.id}")
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
                 Button(
                     onClick = {
-                        parsedAmountToAdd?.let { onAddMoney(it, selectedPaymentMethod) }
+                        onAddMoney(parsedAmountToAdd ?: 0.0, selectedPaymentMethod, parsedMonedas)
                         amountToAddText = ""
+                        monedasText = ""
                     },
-                    enabled = parsedAmountToAdd != null && parsedAmountToAdd > 0.0,
+                    enabled = (parsedAmountToAdd != null && parsedAmountToAdd > 0.0) || parsedMonedas > 0L,
                     modifier = Modifier
-                        .weight(1f)
                         .testTag("add_helper_money_${profile.id}")
                 ) {
                     Icon(

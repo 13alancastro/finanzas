@@ -53,10 +53,10 @@ enum class ClientFilter {
  * efectivo, para mostrar la ventana "MONEDA" en la pantalla principal.
  */
 data class CashCollectionEvent(
-    val amount: Double,
     val monedaValue: Long,
     val sourceDescription: String,
-    val fromHelpers: Boolean
+    val fromHelpers: Boolean,
+    val cobroAmount: Double? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -327,40 +327,49 @@ class AccountingViewModel(
         _dailyCollectionMessage.value = null
     }
 
-    fun notifyCashCollection(sourceDescription: String, amount: Double, fromHelpers: Boolean) {
-        val moneda = extraerYAcumularMoneda(amount, fromHelpers)
+    /**
+     * Registra la moneda recaudada y muestra la ventana "MONEDA".
+     * @param monedaManual valor escrito por el usuario en el campo Moneda; si
+     *        viene vacio se toma la parte fraccionaria del cobro (100.500 -> 500).
+     */
+    fun registrarMoneda(
+        sourceDescription: String,
+        amount: Double,
+        monedaManual: Long? = null,
+        fromHelpers: Boolean
+    ) {
+        val moneda = if (monedaManual != null && monedaManual > 0L) monedaManual else extraerMoneda(amount)
+        if (moneda <= 0L) return
+
+        if (fromHelpers) {
+            val nuevo = _monedaHelpersTotal.value + moneda
+            _monedaHelpersTotal.value = nuevo
+            prefs.edit().putLong(KEY_MONEDA_HELPERS, nuevo).apply()
+        } else {
+            val nuevo = _monedaMyTotal.value + moneda
+            _monedaMyTotal.value = nuevo
+            prefs.edit().putLong(KEY_MONEDA_MY, nuevo).apply()
+        }
+
         _cashCollectionEvent.value = CashCollectionEvent(
-            amount = amount,
             monedaValue = moneda,
             sourceDescription = sourceDescription,
-            fromHelpers = fromHelpers
+            fromHelpers = fromHelpers,
+            cobroAmount = if (amount > 0.0) amount else null
         )
+    }
+
+    fun notifyCashCollection(sourceDescription: String, amount: Double, fromHelpers: Boolean) {
+        registrarMoneda(sourceDescription, amount, null, fromHelpers)
     }
 
     /**
      * Extrae la parte fraccionaria de un cobro (los valores despues del punto).
      * Ejemplo: 100.500 -> 500 unidades de moneda (3 decimales).
-     * La suma al acumulado que corresponda: mi recaudo o el de los ayudantes.
      */
     private fun extraerMoneda(amount: Double): Long {
         val fraccion = amount - kotlin.math.floor(amount)
         return kotlin.math.round(fraccion * 1000.0).toLong()
-    }
-
-    private fun extraerYAcumularMoneda(amount: Double, fromHelpers: Boolean): Long {
-        val moneda = extraerMoneda(amount)
-        if (moneda > 0L) {
-            if (fromHelpers) {
-                val nuevo = _monedaHelpersTotal.value + moneda
-                _monedaHelpersTotal.value = nuevo
-                prefs.edit().putLong(KEY_MONEDA_HELPERS, nuevo).apply()
-            } else {
-                val nuevo = _monedaMyTotal.value + moneda
-                _monedaMyTotal.value = nuevo
-                prefs.edit().putLong(KEY_MONEDA_MY, nuevo).apply()
-            }
-        }
-        return moneda
     }
 
     fun clearCashCollectionEvent() {
@@ -454,17 +463,6 @@ class AccountingViewModel(
             try {
                 repository.addHelperContribution(profileId, amount, paymentMethod)
                 _helperError.value = null
-
-                // Ventana "MONEDA": si el ayudante entrega dinero en efectivo con
-                // valor fraccionario se muestra la ventana con la moneda recaudada.
-                if (paymentMethod == PaymentMethod.CASH && extraerMoneda(amount) > 0L) {
-                    val helperName = helperProfiles.value.firstOrNull { it.id == profileId }?.name ?: "Ayudante"
-                    notifyCashCollection(
-                        sourceDescription = "Aporte de efectivo de ${helperName}",
-                        amount = amount,
-                        fromHelpers = true
-                    )
-                }
             } catch (error: IllegalArgumentException) {
                 _helperError.value = error.message ?: "No se pudo guardar el monto"
             }
@@ -604,16 +602,6 @@ class AccountingViewModel(
                 )
             } else {
                 PaymentReminderScheduler.cancelReminder(context, assignedId)
-            }
-
-            // Ventana "MONEDA": si el cobro se realizo en efectivo y tiene valor
-            // fraccionario (ej: 100.500 -> 500 de moneda) se muestra la ventana.
-            if (paymentMethod == PaymentMethod.CASH && amountPaid > 0.0 && extraerMoneda(amountPaid) > 0L) {
-                notifyCashCollection(
-                    sourceDescription = "Cobro de ${name.trim()}",
-                    amount = amountPaid,
-                    fromHelpers = false
-                )
             }
 
             closeAddEditClientDialog()

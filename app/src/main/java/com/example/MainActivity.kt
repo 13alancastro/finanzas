@@ -102,6 +102,7 @@ import com.example.ui.components.GreetingSummaryCard
 import com.example.ui.dialogs.AccountSwitchDialog
 import com.example.ui.dialogs.AddEditClientDialog
 import com.example.ui.dialogs.CashReceivedDialog
+import com.example.ui.dialogs.MonedaTotalesDialog
 import com.example.ui.dialogs.DailyCalendarDialog
 import com.example.ui.dialogs.HistoryDialog
 import com.example.ui.dialogs.HelpersDialog
@@ -204,6 +205,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     var showRestTomorrowDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     var finishedRecordSummary by remember { androidx.compose.runtime.mutableStateOf<com.example.data.model.DailyCollectionRecord?>(null) }
     var showTotalsSummary by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showMonedaTotales by remember { androidx.compose.runtime.mutableStateOf(false) }
     // Cuenta desbloqueada en esta sesión. Se vuelve a bloquear al salir de la app.
     var unlockedAccountId by remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
 
@@ -528,6 +530,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     onLiquidateClick = { viewModel.openLiquidationDialog() },
                     onFinishDayClick = { showFinishRouteConfirm = true },
                     onHelpersClick = { viewModel.openHelpersDialog() },
+                    onMonedaClick = { showMonedaTotales = true },
                     onCalendarClick = { viewModel.openCalendarDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
@@ -723,7 +726,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             availableProducts = availableProducts,
             onDismiss = { viewModel.closeAddEditClientDialog() },
             onSaveBitmap = { ctx, bmp -> viewModel.saveGiftPhoto(ctx, bmp) },
-            onConfirm = { id, name, phone, address, amount, method, pending, reminderTime, note, desc, status, rej, gift, photo ->
+            onConfirm = { id, name, phone, address, amount, method, pending, reminderTime, note, desc, status, rej, gift, photo, moneda ->
                 viewModel.saveClient(
                     context = context,
                     id = id,
@@ -740,6 +743,12 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     rejectedProduct = rej,
                     hasGift = gift,
                     giftPhotoFileName = photo
+                )
+                viewModel.registrarMoneda(
+                    sourceDescription = "Cobro de $name",
+                    amount = amount,
+                    monedaManual = moneda.takeIf { it > 0L },
+                    fromHelpers = false
                 )
                 coroutineScope.launch {
                     val msg = if (reminderTime != null)
@@ -786,8 +795,14 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             helperProfiles = helperProfiles,
             errorMessage = liquidationError,
             onDismiss = { viewModel.closeLiquidationDialog() },
-            onConfirmLiquidation = { type, amount, notes, includeHelpers ->
+            onConfirmLiquidation = { type, amount, notes, includeHelpers, moneda ->
                 viewModel.confirmLiquidation(type, amount, notes, includeHelpers)
+                viewModel.registrarMoneda(
+                    sourceDescription = "Liquidación de $type",
+                    amount = amount,
+                    monedaManual = moneda.takeIf { it > 0L },
+                    fromHelpers = false
+                )
             },
             onClearError = { viewModel.clearLiquidationError() },
             onExportPdf = {
@@ -808,7 +823,18 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             onUpdateProfileName = { id, name -> viewModel.updateHelperProfileName(id, name) },
             onUpdateProfileBalance = { id, cash, wallet -> viewModel.updateHelperProfileBalance(id, cash, wallet) },
             onDeleteProfile = { id -> viewModel.deleteHelperProfile(id) },
-            onAddMoney = { profileId, amount, method -> viewModel.addHelperContribution(profileId, amount, method) },
+            onAddMoney = { profileId, amount, method, monedas ->
+                if (amount > 0.0) {
+                    viewModel.addHelperContribution(profileId, amount, method)
+                }
+                val helperName = helperProfiles.firstOrNull { it.id == profileId }?.name ?: "Ayudante"
+                viewModel.registrarMoneda(
+                    sourceDescription = "$helperName entregó ${method.label.lowercase()}",
+                    amount = amount,
+                    monedaManual = monedas.takeIf { it > 0L },
+                    fromHelpers = true
+                )
+            },
             onShowTotals = { showTotalsSummary = true },
             onClearError = { viewModel.clearHelperError() }
         )
@@ -1022,13 +1048,21 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     // cobro en efectivo o cuando un ayudante recauda dinero en efectivo.
     cashCollectionEvent?.let { event ->
         CashReceivedDialog(
-            amount = event.amount,
+            cobroAmount = event.cobroAmount,
             monedaValue = event.monedaValue,
             monedaMyTotal = monedaMyTotal,
             monedaHelpersTotal = monedaHelpersTotal,
             sourceDescription = event.sourceDescription,
             fromHelpers = event.fromHelpers,
             onDismiss = { viewModel.clearCashCollectionEvent() }
+        )
+    }
+
+    if (showMonedaTotales) {
+        MonedaTotalesDialog(
+            monedaMyTotal = monedaMyTotal,
+            monedaHelpersTotal = monedaHelpersTotal,
+            onDismiss = { showMonedaTotales = false }
         )
     }
 }
