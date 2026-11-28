@@ -1,51 +1,61 @@
 package com.example.ui.dialogs
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * Ventana que se muestra en la pantalla principal cuando se registra un cobro
- * en efectivo (moneda).
+ * Ventana "MONEDA" de la pantalla principal.
  *
- * Muestra el valor recibido (incluye valores fraccionados / decimales) en una
- * ventana que dice "MONEDA", tanto para los cobros que realizo yo como para el
- * dinero que los ayudantes recaudan y entregan.
+ * Muestra la parte fraccionaria de un cobro en efectivo: por ejemplo, en un
+ * cobro de 100.500 pesos, la MONEDA son los 500 que aparecen despues del punto.
+ * Ademas muestra los acumulados de moneda del recaudo propio y del de los
+ * ayudantes.
  */
 @Composable
 fun CashReceivedDialog(
     amount: Double,
+    monedaValue: Long,
+    monedaMyTotal: Long,
+    monedaHelpersTotal: Long,
     sourceDescription: String,
+    fromHelpers: Boolean,
     onDismiss: () -> Unit
 ) {
-    // Formato de moneda colombiano: separador de miles ".", decimal "," (p. ej. $150.550,55)
-    val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("es", "CO")) }
+    val cobroConTresDecimales = remember(amount) { String.format(Locale.US, "$%.3f", amount) }
+    val monedaAcumulada = monedaMyTotal + monedaHelpersTotal
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -62,6 +72,7 @@ fun CashReceivedDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -88,7 +99,7 @@ fun CashReceivedDialog(
                 )
 
                 Text(
-                    text = "Dinero en efectivo recibido",
+                    text = "Valor fraccionario del cobro $cobroConTresDecimales",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -96,10 +107,17 @@ fun CashReceivedDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = currencyFormat.format(amount),
+                    text = formatearMoneda(monedaValue),
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (fromHelpers) Color(0xFF0277BD) else Color(0xFF2E7D32)
+                )
+
+                Text(
+                    text = if (fromHelpers) "Moneda recaudada por el ayudante" else "Moneda de mi cobro",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -110,6 +128,31 @@ fun CashReceivedDialog(
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF0277BD)
                 )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "MONEDA ACUMULADA",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilaMoneda("Mi recaudo", formatearMoneda(monedaMyTotal), Color(0xFF2E7D32))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FilaMoneda("Ayudantes", formatearMoneda(monedaHelpersTotal), Color(0xFF0277BD))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilaMoneda("TOTAL MONEDA", formatearMoneda(monedaAcumulada), MaterialTheme.colorScheme.onSurface, bold = true)
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(18.dp))
 
@@ -124,5 +167,36 @@ fun CashReceivedDialog(
                 }
             }
         }
+    }
+}
+
+/** Formatea la moneda con separador de miles colombiano (punto). */
+private fun formatearMoneda(valor: Long): String =
+    String.format(Locale.US, "%,d", valor).replace(',', '.')
+
+@Composable
+private fun FilaMoneda(
+    etiqueta: String,
+    valor: String,
+    color: Color,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = etiqueta,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = valor,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = color
+        )
     }
 }

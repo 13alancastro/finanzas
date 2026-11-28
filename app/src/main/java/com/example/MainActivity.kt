@@ -198,6 +198,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val lastLiquidatedCycle by viewModel.lastLiquidatedCycle.collectAsState()
     val allAccountClients by viewModel.allAccountClients.collectAsState()
     val cashCollectionEvent by viewModel.cashCollectionEvent.collectAsState()
+    val monedaMyTotal by viewModel.monedaMyTotal.collectAsState()
+    val monedaHelpersTotal by viewModel.monedaHelpersTotal.collectAsState()
     var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showRestTomorrowDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     var finishedRecordSummary by remember { androidx.compose.runtime.mutableStateOf<com.example.data.model.DailyCollectionRecord?>(null) }
@@ -1021,7 +1023,11 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     cashCollectionEvent?.let { event ->
         CashReceivedDialog(
             amount = event.amount,
+            monedaValue = event.monedaValue,
+            monedaMyTotal = monedaMyTotal,
+            monedaHelpersTotal = monedaHelpersTotal,
             sourceDescription = event.sourceDescription,
+            fromHelpers = event.fromHelpers,
             onDismiss = { viewModel.clearCashCollectionEvent() }
         )
     }

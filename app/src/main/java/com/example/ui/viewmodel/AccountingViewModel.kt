@@ -54,7 +54,9 @@ enum class ClientFilter {
  */
 data class CashCollectionEvent(
     val amount: Double,
-    val sourceDescription: String
+    val monedaValue: Long,
+    val sourceDescription: String,
+    val fromHelpers: Boolean
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -66,6 +68,8 @@ class AccountingViewModel(
     companion object {
         const val PREFS_NAME = "misaldo_settings"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_MONEDA_MY = "moneda_acumulada_mi_recaudo"
+        private const val KEY_MONEDA_HELPERS = "moneda_acumulada_ayudantes"
     }
 
     val activeAccount: StateFlow<UserAccount?> = repository.activeAccount
@@ -220,6 +224,14 @@ class AccountingViewModel(
     private val _cashCollectionEvent = MutableStateFlow<CashCollectionEvent?>(null)
     val cashCollectionEvent = _cashCollectionEvent.asStateFlow()
 
+    // Acumulados de MONEDA (los valores despues del punto, con 3 decimales).
+    // Se guardan en SharedPreferences para no perderlos al cerrar la app.
+    private val _monedaMyTotal = MutableStateFlow(prefs.getLong(KEY_MONEDA_MY, 0L))
+    val monedaMyTotal = _monedaMyTotal.asStateFlow()
+
+    private val _monedaHelpersTotal = MutableStateFlow(prefs.getLong(KEY_MONEDA_HELPERS, 0L))
+    val monedaHelpersTotal = _monedaHelpersTotal.asStateFlow()
+
     private val _isAccountSwitchOpen = MutableStateFlow(false)
     val isAccountSwitchOpen = _isAccountSwitchOpen.asStateFlow()
 
@@ -315,8 +327,40 @@ class AccountingViewModel(
         _dailyCollectionMessage.value = null
     }
 
-    fun notifyCashCollection(sourceDescription: String, amount: Double) {
-        _cashCollectionEvent.value = CashCollectionEvent(amount = amount, sourceDescription = sourceDescription)
+    fun notifyCashCollection(sourceDescription: String, amount: Double, fromHelpers: Boolean) {
+        val moneda = extraerYAcumularMoneda(amount, fromHelpers)
+        _cashCollectionEvent.value = CashCollectionEvent(
+            amount = amount,
+            monedaValue = moneda,
+            sourceDescription = sourceDescription,
+            fromHelpers = fromHelpers
+        )
+    }
+
+    /**
+     * Extrae la parte fraccionaria de un cobro (los valores despues del punto).
+     * Ejemplo: 100.500 -> 500 unidades de moneda (3 decimales).
+     * La suma al acumulado que corresponda: mi recaudo o el de los ayudantes.
+     */
+    private fun extraerMoneda(amount: Double): Long {
+        val fraccion = amount - kotlin.math.floor(amount)
+        return kotlin.math.round(fraccion * 1000.0).toLong()
+    }
+
+    private fun extraerYAcumularMoneda(amount: Double, fromHelpers: Boolean): Long {
+        val moneda = extraerMoneda(amount)
+        if (moneda > 0L) {
+            if (fromHelpers) {
+                val nuevo = _monedaHelpersTotal.value + moneda
+                _monedaHelpersTotal.value = nuevo
+                prefs.edit().putLong(KEY_MONEDA_HELPERS, nuevo).apply()
+            } else {
+                val nuevo = _monedaMyTotal.value + moneda
+                _monedaMyTotal.value = nuevo
+                prefs.edit().putLong(KEY_MONEDA_MY, nuevo).apply()
+            }
+        }
+        return moneda
     }
 
     fun clearCashCollectionEvent() {
@@ -411,13 +455,14 @@ class AccountingViewModel(
                 repository.addHelperContribution(profileId, amount, paymentMethod)
                 _helperError.value = null
 
-                // Ventana "MONEDA": si el ayudante entrega dinero en efectivo se
-                // dispara la ventana con el valor recaudado en la pantalla principal.
-                if (paymentMethod == PaymentMethod.CASH) {
+                // Ventana "MONEDA": si el ayudante entrega dinero en efectivo con
+                // valor fraccionario se muestra la ventana con la moneda recaudada.
+                if (paymentMethod == PaymentMethod.CASH && extraerMoneda(amount) > 0L) {
                     val helperName = helperProfiles.value.firstOrNull { it.id == profileId }?.name ?: "Ayudante"
                     notifyCashCollection(
                         sourceDescription = "Aporte de efectivo de ${helperName}",
-                        amount = amount
+                        amount = amount,
+                        fromHelpers = true
                     )
                 }
             } catch (error: IllegalArgumentException) {
@@ -561,12 +606,13 @@ class AccountingViewModel(
                 PaymentReminderScheduler.cancelReminder(context, assignedId)
             }
 
-            // Ventana "MONEDA": si el cobro se realizo en efectivo se dispara la
-            // ventana con el valor recibido en la pantalla principal.
-            if (paymentMethod == PaymentMethod.CASH && amountPaid > 0.0) {
+            // Ventana "MONEDA": si el cobro se realizo en efectivo y tiene valor
+            // fraccionario (ej: 100.500 -> 500 de moneda) se muestra la ventana.
+            if (paymentMethod == PaymentMethod.CASH && amountPaid > 0.0 && extraerMoneda(amountPaid) > 0L) {
                 notifyCashCollection(
                     sourceDescription = "Cobro de ${name.trim()}",
-                    amount = amountPaid
+                    amount = amountPaid,
+                    fromHelpers = false
                 )
             }
 
@@ -613,11 +659,12 @@ class AccountingViewModel(
             PaymentReminderScheduler.cancelReminder(context, client.id)
             repository.updateClient(updated)
 
-            // Ventana "MONEDA": el cobro se liquido en efectivo.
-            if (client.paymentMethod == PaymentMethod.CASH && client.pendingBalance > 0.0) {
+            // Ventana "MONEDA": el cobro se liquido en efectivo con valor fraccionario.
+            if (client.paymentMethod == PaymentMethod.CASH && client.pendingBalance > 0.0 && extraerMoneda(client.pendingBalance) > 0L) {
                 notifyCashCollection(
                     sourceDescription = "Cobro de ${client.name}",
-                    amount = client.pendingBalance
+                    amount = client.pendingBalance,
+                    fromHelpers = false
                 )
             }
         }
