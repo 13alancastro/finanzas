@@ -877,8 +877,9 @@ fun AddEditClientDialog(
 
                     Button(
                         onClick = {
-                            val parsedAmount = if (amountPaidText.isBlank()) 0.0 else amountPaidText.toDoubleOrNull()
-                            val parsedPending = if (hasPendingBalance) (pendingBalanceText.toDoubleOrNull() ?: 0.0) else 0.0
+                            // Acepta coma o punto como separador decimal (valores fraccionados)
+                            val parsedAmount = if (amountPaidText.isBlank()) 0.0 else amountPaidText.replace(',', '.').toDoubleOrNull()
+                            val parsedPending = if (hasPendingBalance) (pendingBalanceText.replace(',', '.').toDoubleOrNull() ?: 0.0) else 0.0
                             var valid = true
 
                             if (name.isBlank()) {

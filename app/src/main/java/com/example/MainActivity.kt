@@ -101,6 +101,7 @@ import com.example.ui.components.ClientCard
 import com.example.ui.components.GreetingSummaryCard
 import com.example.ui.dialogs.AccountSwitchDialog
 import com.example.ui.dialogs.AddEditClientDialog
+import com.example.ui.dialogs.CashReceivedDialog
 import com.example.ui.dialogs.DailyCalendarDialog
 import com.example.ui.dialogs.HistoryDialog
 import com.example.ui.dialogs.HelpersDialog
@@ -196,6 +197,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
     val lastLiquidatedCycle by viewModel.lastLiquidatedCycle.collectAsState()
     val allAccountClients by viewModel.allAccountClients.collectAsState()
+    val cashCollectionEvent by viewModel.cashCollectionEvent.collectAsState()
     var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showRestTomorrowDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     var finishedRecordSummary by remember { androidx.compose.runtime.mutableStateOf<com.example.data.model.DailyCollectionRecord?>(null) }
@@ -1011,6 +1013,16 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             onRestoreBackup = {
                 restoreBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
             }
+        )
+    }
+
+    // Ventana "MONEDA": aparece en la pantalla principal cuando se registra un
+    // cobro en efectivo o cuando un ayudante recauda dinero en efectivo.
+    cashCollectionEvent?.let { event ->
+        CashReceivedDialog(
+            amount = event.amount,
+            sourceDescription = event.sourceDescription,
+            onDismiss = { viewModel.clearCashCollectionEvent() }
         )
     }
 }

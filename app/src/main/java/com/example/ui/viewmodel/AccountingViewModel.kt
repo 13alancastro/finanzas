@@ -47,6 +47,16 @@ enum class ClientFilter {
     REJECTED
 }
 
+/**
+ * Evento de cobro en efectivo (moneda) registrado en la app. Se dispara cuando
+ * se guarda un cobro con metodo Efectivo o cuando un ayudante entrega dinero en
+ * efectivo, para mostrar la ventana "MONEDA" en la pantalla principal.
+ */
+data class CashCollectionEvent(
+    val amount: Double,
+    val sourceDescription: String
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountingViewModel(
     private val repository: AccountingRepository,
@@ -206,6 +216,10 @@ class AccountingViewModel(
     private val _dailyCollectionMessage = MutableStateFlow<String?>(null)
     val dailyCollectionMessage = _dailyCollectionMessage.asStateFlow()
 
+    // Evento de cobro en efectivo (moneda) para mostrar la ventana "MONEDA"
+    private val _cashCollectionEvent = MutableStateFlow<CashCollectionEvent?>(null)
+    val cashCollectionEvent = _cashCollectionEvent.asStateFlow()
+
     private val _isAccountSwitchOpen = MutableStateFlow(false)
     val isAccountSwitchOpen = _isAccountSwitchOpen.asStateFlow()
 
@@ -301,6 +315,14 @@ class AccountingViewModel(
         _dailyCollectionMessage.value = null
     }
 
+    fun notifyCashCollection(sourceDescription: String, amount: Double) {
+        _cashCollectionEvent.value = CashCollectionEvent(amount = amount, sourceDescription = sourceDescription)
+    }
+
+    fun clearCashCollectionEvent() {
+        _cashCollectionEvent.value = null
+    }
+
     fun finishRoute(onSuccess: ((DailyCollectionRecord) -> Unit)? = null) {
         val account = activeAccount.value ?: return
         val cycle = activeCycle.value ?: run {
@@ -388,6 +410,16 @@ class AccountingViewModel(
             try {
                 repository.addHelperContribution(profileId, amount, paymentMethod)
                 _helperError.value = null
+
+                // Ventana "MONEDA": si el ayudante entrega dinero en efectivo se
+                // dispara la ventana con el valor recaudado en la pantalla principal.
+                if (paymentMethod == PaymentMethod.CASH) {
+                    val helperName = helperProfiles.value.firstOrNull { it.id == profileId }?.name ?: "Ayudante"
+                    notifyCashCollection(
+                        sourceDescription = "Aporte de efectivo de ${helperName}",
+                        amount = amount
+                    )
+                }
             } catch (error: IllegalArgumentException) {
                 _helperError.value = error.message ?: "No se pudo guardar el monto"
             }
@@ -529,6 +561,15 @@ class AccountingViewModel(
                 PaymentReminderScheduler.cancelReminder(context, assignedId)
             }
 
+            // Ventana "MONEDA": si el cobro se realizo en efectivo se dispara la
+            // ventana con el valor recibido en la pantalla principal.
+            if (paymentMethod == PaymentMethod.CASH && amountPaid > 0.0) {
+                notifyCashCollection(
+                    sourceDescription = "Cobro de ${name.trim()}",
+                    amount = amountPaid
+                )
+            }
+
             closeAddEditClientDialog()
         }
     }
@@ -571,6 +612,14 @@ class AccountingViewModel(
             )
             PaymentReminderScheduler.cancelReminder(context, client.id)
             repository.updateClient(updated)
+
+            // Ventana "MONEDA": el cobro se liquido en efectivo.
+            if (client.paymentMethod == PaymentMethod.CASH && client.pendingBalance > 0.0) {
+                notifyCashCollection(
+                    sourceDescription = "Cobro de ${client.name}",
+                    amount = client.pendingBalance
+                )
+            }
         }
     }
 
