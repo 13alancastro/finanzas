@@ -70,6 +70,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -86,11 +87,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.database.AppDatabase
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.PaymentMethod
 import com.example.data.repository.AccountingRepository
+import com.example.ui.components.AppLockScreen
 import com.example.ui.components.ClientCard
 import com.example.ui.components.GreetingSummaryCard
 import com.example.ui.dialogs.AccountSwitchDialog
@@ -101,6 +107,7 @@ import com.example.ui.dialogs.HelpersDialog
 import com.example.ui.dialogs.LiquidationDialog
 import com.example.ui.dialogs.ProductsDialog
 import com.example.ui.dialogs.SettingsDialog
+import com.example.ui.dialogs.TotalsSummaryDialog
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.AccountingViewModel
 import com.example.ui.viewmodel.ClientFilter
@@ -183,6 +190,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val isHelpersDialogOpen by viewModel.isHelpersDialogOpen.collectAsState()
     val helperError by viewModel.helperError.collectAsState()
     val isAccountSwitchOpen by viewModel.isAccountSwitchOpen.collectAsState()
+    val accountError by viewModel.accountError.collectAsState()
     val isHistoryOpen by viewModel.isHistoryOpen.collectAsState()
     val isCalendarOpen by viewModel.isCalendarOpen.collectAsState()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
@@ -191,9 +199,18 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showRestTomorrowDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     var finishedRecordSummary by remember { androidx.compose.runtime.mutableStateOf<com.example.data.model.DailyCollectionRecord?>(null) }
+    var showTotalsSummary by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Cuenta desbloqueada en esta sesión. Se vuelve a bloquear al salir de la app.
+    var unlockedAccountId by remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
 
     // Calculated metrics
     val totalCollected = remember(rawCycleClients) { rawCycleClients.sumOf { it.amountPaid } }
+    val totalCollectedCash = remember(rawCycleClients) {
+        rawCycleClients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid }
+    }
+    val totalCollectedWallet = remember(rawCycleClients) {
+        rawCycleClients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid }
+    }
     val totalPending = remember(rawCycleClients) { rawCycleClients.sumOf { it.pendingBalance } }
     val totalClientsCount = rawCycleClients.size
     val completeDeliveries = remember(rawCycleClients) { rawCycleClients.count { it.deliveryStatus == DeliveryStatus.COMPLETED } }
@@ -274,6 +291,32 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
 
     // Las alarmas de cobro necesitan permiso de notificaciones en Android 13+
     RequestNotificationPermission()
+
+    // Al salir de la app se olvida el desbloqueo: si la cuenta tiene clave,
+    // se vuelve a pedir al regresar.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                unlockedAccountId = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Si la cuenta activa tiene clave y aún no se desbloqueó, mostrar la pantalla
+    // de bloqueo y no permitir acceso al resto de la app.
+    val lockedAccount = activeAccount?.takeIf {
+        it.pin.isNotBlank() && unlockedAccountId != it.id
+    }
+    if (lockedAccount != null) {
+        AppLockScreen(
+            account = lockedAccount,
+            onUnlock = { unlockedAccountId = lockedAccount.id }
+        )
+        return
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -469,6 +512,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     account = activeAccount,
                     activeCycle = activeCycle,
                     totalCollected = totalCollected,
+                    totalCollectedCash = totalCollectedCash,
+                    totalCollectedWallet = totalCollectedWallet,
                     totalPending = totalPending,
                     totalClients = totalClientsCount,
                     completeDeliveries = completeDeliveries,
@@ -674,7 +719,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             availableProducts = availableProducts,
             onDismiss = { viewModel.closeAddEditClientDialog() },
             onSaveBitmap = { ctx, bmp -> viewModel.saveGiftPhoto(ctx, bmp) },
-            onConfirm = { id, name, phone, address, amount, pending, reminderTime, note, desc, status, rej, gift, photo ->
+            onConfirm = { id, name, phone, address, amount, method, pending, reminderTime, note, desc, status, rej, gift, photo ->
                 viewModel.saveClient(
                     context = context,
                     id = id,
@@ -682,6 +727,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     phone = phone,
                     address = address,
                     amountPaid = amount,
+                    paymentMethod = method,
                     pendingBalance = pending,
                     reminderTimestamp = reminderTime,
                     reminderNote = note,
@@ -733,10 +779,11 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             cycle = activeCycle,
             clients = rawCycleClients,
             liquidationRecords = cashLiquidations.filter { it.cycleId == activeCycle?.id },
+            helperProfiles = helperProfiles,
             errorMessage = liquidationError,
             onDismiss = { viewModel.closeLiquidationDialog() },
-            onConfirmLiquidation = { type, amount, notes ->
-                viewModel.confirmLiquidation(type, amount, notes)
+            onConfirmLiquidation = { type, amount, notes, includeHelpers ->
+                viewModel.confirmLiquidation(type, amount, notes, includeHelpers)
             },
             onClearError = { viewModel.clearLiquidationError() },
             onExportPdf = {
@@ -755,10 +802,20 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             onDismiss = { viewModel.closeHelpersDialog() },
             onCreateProfile = { name -> viewModel.createHelperProfile(name) },
             onUpdateProfileName = { id, name -> viewModel.updateHelperProfileName(id, name) },
-            onUpdateProfileBalance = { id, balance -> viewModel.updateHelperProfileBalance(id, balance) },
+            onUpdateProfileBalance = { id, cash, wallet -> viewModel.updateHelperProfileBalance(id, cash, wallet) },
             onDeleteProfile = { id -> viewModel.deleteHelperProfile(id) },
-            onAddMoney = { profileId, amount -> viewModel.addHelperContribution(profileId, amount) },
+            onAddMoney = { profileId, amount, method -> viewModel.addHelperContribution(profileId, amount, method) },
+            onShowTotals = { showTotalsSummary = true },
             onClearError = { viewModel.clearHelperError() }
+        )
+    }
+
+    if (showTotalsSummary) {
+        TotalsSummaryDialog(
+            myCollectedCash = totalCollectedCash,
+            myCollectedWallet = totalCollectedWallet,
+            helperProfiles = helperProfiles,
+            onDismiss = { showTotalsSummary = false }
         )
     }
 
@@ -773,9 +830,13 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     Text("Se registrará en el historial de cierres:")
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("• Dinero recaudado de tus clientes: ${currencyFormat.format(totalCollected)}")
+                    Text("   – Efectivo: ${currencyFormat.format(totalCollectedCash)}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                    Text("   – Wallet: ${currencyFormat.format(totalCollectedWallet)}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF0277BD))
                     Text("• Productos disponibles vendidos: ${soldProducts.size} unidad(es)")
                     val helpersTotal = helperProfiles.sumOf { it.totalReceived }
                     Text("• Dinero recaudado por ayudantes: ${currencyFormat.format(helpersTotal)}")
+                    Text("   – Efectivo: ${currencyFormat.format(helperProfiles.sumOf { it.cashReceived })}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                    Text("   – Wallet: ${currencyFormat.format(helperProfiles.sumOf { it.walletReceived })}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF0277BD))
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         "Al confirmar, los perfiles de los ayudantes se eliminarán y los valores quedarán en cero para la próxima ruta.",
@@ -841,8 +902,18 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                             val grandTotal = finishedRecordSummary?.totalCollected ?: (myAmount + helperAmount)
 
                             Text("• Dinero que recolecté principalmente: ${currencyFormat.format(myAmount)}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "   Efectivo: ${currencyFormat.format(finishedRecordSummary?.myCollectedCash ?: totalCollectedCash)} · Wallet: ${currencyFormat.format(finishedRecordSummary?.myCollectedWallet ?: totalCollectedWallet)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text("• Dinero entregado por ayudantes: ${currencyFormat.format(helperAmount)}", fontWeight = FontWeight.Bold, color = Color(0xFF0277BD), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "   Efectivo: ${currencyFormat.format(finishedRecordSummary?.helpersCollectedCash ?: helperProfiles.sumOf { it.cashReceived })} · Wallet: ${currencyFormat.format(finishedRecordSummary?.helpersCollectedWallet ?: helperProfiles.sumOf { it.walletReceived })}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text("• Gran Total del día: ${currencyFormat.format(grandTotal)}", fontWeight = FontWeight.ExtraBold, color = Color(0xFF2E7D32), style = MaterialTheme.typography.bodyMedium)
                         }
@@ -873,9 +944,12 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         AccountSwitchDialog(
             activeAccount = activeAccount,
             allAccounts = allAccounts,
+            errorMessage = accountError,
             onDismiss = { viewModel.closeAccountSwitchDialog() },
             onSelectAccount = { id -> viewModel.switchAccount(id) },
-            onCreateAccount = { user, biz, pin -> viewModel.createAccount(user, biz, pin) }
+            onCreateAccount = { user, biz, pin -> viewModel.createAccount(user, biz, pin) },
+            onDeleteAccount = { id -> viewModel.deleteAccount(id) },
+            onClearError = { viewModel.clearAccountError() }
         )
     }
 
@@ -888,13 +962,17 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             helperProfiles = helperProfiles,
             cashLiquidations = cashLiquidations,
             soldProducts = soldProducts,
-            onExportDailyPdf = { dateTitle, dateOnly, myCollected, helpersCollected, helpersSummary, liquidatedAmount, liquidatedSummary, productsSoldCount, productsSoldAmount, productsSoldSummary, clients ->
+            onExportDailyPdf = { dateTitle, dateOnly, myCollected, myCollectedCash, myCollectedWallet, helpersCollected, helpersCollectedCash, helpersCollectedWallet, helpersSummary, liquidatedAmount, liquidatedSummary, productsSoldCount, productsSoldAmount, productsSoldSummary, clients ->
                 viewModel.exportDailyReportPdf(
                     context = context,
                     dateTitle = dateTitle,
                     dateOnly = dateOnly,
                     myCollected = myCollected,
+                    myCollectedCash = myCollectedCash,
+                    myCollectedWallet = myCollectedWallet,
                     helpersCollected = helpersCollected,
+                    helpersCollectedCash = helpersCollectedCash,
+                    helpersCollectedWallet = helpersCollectedWallet,
                     helpersSummary = helpersSummary,
                     liquidatedAmount = liquidatedAmount,
                     liquidatedSummary = liquidatedSummary,

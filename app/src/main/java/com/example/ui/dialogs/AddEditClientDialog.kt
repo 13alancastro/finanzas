@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.CameraAlt
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Place
@@ -85,6 +87,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.PaymentMethod
 import com.example.data.model.ProductItem
 import java.io.File
 import java.text.SimpleDateFormat
@@ -107,6 +110,7 @@ fun AddEditClientDialog(
         phone: String,
         address: String,
         amountPaid: Double,
+        paymentMethod: PaymentMethod,
         pendingBalance: Double,
         reminderTimestamp: Long?,
         reminderNote: String,
@@ -137,6 +141,10 @@ fun AddEditClientDialog(
                 else -> ""
             }
         )
+    }
+
+    var paymentMethod by remember {
+        mutableStateOf(clientToEdit?.paymentMethod ?: PaymentMethod.CASH)
     }
 
     // Pending Balance and Payment Reminder Alarm states
@@ -409,6 +417,54 @@ fun AddEditClientDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Método de pago con el que el cliente pagó este pedido
+                Text(
+                    text = "¿Cómo pagó el cliente este pedido?",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = paymentMethod == PaymentMethod.CASH,
+                        onClick = { paymentMethod = PaymentMethod.CASH },
+                        label = { Text("Efectivo", fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFFE8F5E9),
+                            selectedLabelColor = Color(0xFF2E7D32),
+                            selectedLeadingIconColor = Color(0xFF2E7D32)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("payment_cash_chip")
+                    )
+                    FilterChip(
+                        selected = paymentMethod == PaymentMethod.WALLET,
+                        onClick = { paymentMethod = PaymentMethod.WALLET },
+                        label = { Text("Wallet", fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFFE1F5FE),
+                            selectedLabelColor = Color(0xFF0277BD),
+                            selectedLeadingIconColor = Color(0xFF0277BD)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("payment_wallet_chip")
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -841,6 +897,7 @@ fun AddEditClientDialog(
                                     phone,
                                     address,
                                     parsedAmount,
+                                    paymentMethod,
                                     parsedPending,
                                     if (hasPendingBalance) reminderTimestamp else null,
                                     if (hasPendingBalance) reminderNote else "",

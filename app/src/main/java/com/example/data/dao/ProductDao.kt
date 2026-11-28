@@ -43,4 +43,7 @@ interface ProductDao {
 
     @Query("DELETE FROM products WHERE userAccountId = :accountId AND isSold = 1")
     suspend fun deleteSoldProductsForAccount(accountId: Long)
+
+    @Query("DELETE FROM products WHERE userAccountId = :accountId")
+    suspend fun deleteAllProductsForAccount(accountId: Long)
 }

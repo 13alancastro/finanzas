@@ -9,5 +9,6 @@ data class HelperContribution(
     val id: Long = 0,
     val helperProfileId: Long,
     val amount: Double,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val timestamp: Long = System.currentTimeMillis()
 )

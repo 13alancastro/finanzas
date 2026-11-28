@@ -30,4 +30,7 @@ interface CycleDao {
 
     @Query("SELECT COUNT(*) FROM work_cycles WHERE userAccountId = :accountId")
     suspend fun countCycles(accountId: Long): Int
+
+    @Query("DELETE FROM work_cycles WHERE userAccountId = :accountId")
+    suspend fun deleteAllCyclesForAccount(accountId: Long)
 }

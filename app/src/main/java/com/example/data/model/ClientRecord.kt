@@ -8,6 +8,15 @@ enum class DeliveryStatus {
     HAS_REJECTIONS
 }
 
+/** Método con el que el cliente pagó su pedido. */
+enum class PaymentMethod {
+    CASH,
+    WALLET;
+
+    val label: String
+        get() = if (this == CASH) "Efectivo" else "Wallet"
+}
+
 @Entity(tableName = "clients")
 data class ClientRecord(
     @PrimaryKey(autoGenerate = true)
@@ -18,6 +27,7 @@ data class ClientRecord(
     val phone: String = "",
     val address: String = "",
     val amountPaid: Double,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val pendingBalance: Double = 0.0,
     val reminderTimestamp: Long? = null,
     val reminderNote: String = "",

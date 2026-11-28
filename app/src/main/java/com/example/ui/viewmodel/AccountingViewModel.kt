@@ -14,6 +14,7 @@ import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperProfile
+import com.example.data.model.PaymentMethod
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import com.example.data.repository.AccountingRepository
@@ -208,6 +209,9 @@ class AccountingViewModel(
     private val _isAccountSwitchOpen = MutableStateFlow(false)
     val isAccountSwitchOpen = _isAccountSwitchOpen.asStateFlow()
 
+    private val _accountError = MutableStateFlow<String?>(null)
+    val accountError = _accountError.asStateFlow()
+
     private val _isHistoryOpen = MutableStateFlow(false)
     val isHistoryOpen = _isHistoryOpen.asStateFlow()
 
@@ -357,10 +361,10 @@ class AccountingViewModel(
         }
     }
 
-    fun updateHelperProfileBalance(profileId: Long, newBalance: Double) {
+    fun updateHelperProfileBalance(profileId: Long, cashBalance: Double, walletBalance: Double) {
         viewModelScope.launch {
             try {
-                repository.updateHelperProfileBalance(profileId, newBalance)
+                repository.updateHelperProfileBalance(profileId, cashBalance, walletBalance)
                 _helperError.value = null
             } catch (error: IllegalArgumentException) {
                 _helperError.value = error.message ?: "No se pudo modificar el saldo"
@@ -379,10 +383,10 @@ class AccountingViewModel(
         }
     }
 
-    fun addHelperContribution(profileId: Long, amount: Double) {
+    fun addHelperContribution(profileId: Long, amount: Double, paymentMethod: PaymentMethod) {
         viewModelScope.launch {
             try {
-                repository.addHelperContribution(profileId, amount)
+                repository.addHelperContribution(profileId, amount, paymentMethod)
                 _helperError.value = null
             } catch (error: IllegalArgumentException) {
                 _helperError.value = error.message ?: "No se pudo guardar el monto"
@@ -391,11 +395,17 @@ class AccountingViewModel(
     }
 
     fun openAccountSwitchDialog() {
+        _accountError.value = null
         _isAccountSwitchOpen.value = true
     }
 
     fun closeAccountSwitchDialog() {
         _isAccountSwitchOpen.value = false
+        _accountError.value = null
+    }
+
+    fun clearAccountError() {
+        _accountError.value = null
     }
 
     fun openHistoryDialog() {
@@ -466,6 +476,7 @@ class AccountingViewModel(
         phone: String,
         address: String,
         amountPaid: Double,
+        paymentMethod: PaymentMethod = PaymentMethod.CASH,
         pendingBalance: Double,
         reminderTimestamp: Long?,
         reminderNote: String,
@@ -487,6 +498,7 @@ class AccountingViewModel(
                 phone = phone.trim(),
                 address = address.trim(),
                 amountPaid = amountPaid,
+                paymentMethod = paymentMethod,
                 pendingBalance = pendingBalance,
                 reminderTimestamp = reminderTimestamp,
                 reminderNote = reminderNote.trim(),
@@ -562,12 +574,12 @@ class AccountingViewModel(
         }
     }
 
-    fun confirmLiquidation(type: String, amount: Double, notes: String = "") {
+    fun confirmLiquidation(type: String, amount: Double, notes: String = "", includeHelpers: Boolean = false) {
         val cycle = activeCycle.value ?: return
         val account = activeAccount.value ?: return
         viewModelScope.launch {
             try {
-                val closedCycle = repository.recordLiquidation(cycle.id, account.id, type, amount, notes)
+                val closedCycle = repository.recordLiquidation(cycle.id, account.id, type, amount, notes, includeHelpers)
                 if (closedCycle != null) {
                     _lastLiquidatedCycle.value = closedCycle
                     _searchQuery.value = ""
@@ -592,9 +604,25 @@ class AccountingViewModel(
 
     fun createAccount(username: String, businessName: String, pin: String) {
         viewModelScope.launch {
-            val id = repository.createAccount(username, businessName, pin)
-            repository.switchAccount(id)
-            closeAccountSwitchDialog()
+            try {
+                val id = repository.createAccount(username, businessName, pin)
+                repository.switchAccount(id)
+                _accountError.value = null
+                closeAccountSwitchDialog()
+            } catch (error: IllegalArgumentException) {
+                _accountError.value = error.message ?: "No se pudo crear la cuenta"
+            }
+        }
+    }
+
+    fun deleteAccount(accountId: Long) {
+        viewModelScope.launch {
+            try {
+                repository.deleteAccount(accountId)
+                _accountError.value = null
+            } catch (error: IllegalArgumentException) {
+                _accountError.value = error.message ?: "No se pudo eliminar la cuenta"
+            }
         }
     }
 
@@ -661,7 +689,11 @@ class AccountingViewModel(
         dateTitle: String,
         dateOnly: String,
         myCollected: Double,
+        myCollectedCash: Double,
+        myCollectedWallet: Double,
         helpersCollected: Double,
+        helpersCollectedCash: Double,
+        helpersCollectedWallet: Double,
         helpersSummary: String,
         liquidatedAmount: Double,
         liquidatedSummary: String,
@@ -678,7 +710,11 @@ class AccountingViewModel(
                     dateTitle = dateTitle,
                     dateOnly = dateOnly,
                     myCollected = myCollected,
+                    myCollectedCash = myCollectedCash,
+                    myCollectedWallet = myCollectedWallet,
                     helpersCollected = helpersCollected,
+                    helpersCollectedCash = helpersCollectedCash,
+                    helpersCollectedWallet = helpersCollectedWallet,
                     helpersSummary = helpersSummary,
                     liquidatedAmount = liquidatedAmount,
                     liquidatedSummary = liquidatedSummary,

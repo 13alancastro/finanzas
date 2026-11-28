@@ -34,7 +34,7 @@ import java.io.File
         HelperContribution::class,
         DailyCollectionRecord::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -126,6 +126,45 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v7 -> v8: separa el dinero cobrado en efectivo y en wallet, tanto para
+        // los clientes como para los ayudantes y el historial de cierres.
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Clientes: método de pago con el que cobró cada pedido.
+                db.execSQL("ALTER TABLE `clients` ADD COLUMN `paymentMethod` TEXT NOT NULL DEFAULT 'CASH'")
+
+                // Ayudantes: saldo separado por método (efectivo / wallet).
+                db.execSQL("ALTER TABLE `helper_profiles` ADD COLUMN `cashReceived` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `helper_profiles` ADD COLUMN `walletReceived` REAL NOT NULL DEFAULT 0.0")
+                // Los saldos existentes se conservan como efectivo.
+                db.execSQL("UPDATE `helper_profiles` SET `cashReceived` = `totalReceived`")
+
+                db.execSQL("ALTER TABLE `helper_contributions` ADD COLUMN `paymentMethod` TEXT NOT NULL DEFAULT 'CASH'")
+
+                // Historial diario: desglose efectivo / wallet.
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `myCollectedCash` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `myCollectedWallet` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `helpersCollectedCash` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `daily_collection_records` ADD COLUMN `helpersCollectedWallet` REAL NOT NULL DEFAULT 0.0")
+                // Los cierres anteriores se conservan como efectivo.
+                db.execSQL("UPDATE `daily_collection_records` SET `myCollectedCash` = `myCollectedAmount`")
+                db.execSQL("UPDATE `daily_collection_records` SET `helpersCollectedCash` = `helpersCollectedAmount`")
+
+                // Ciclos: total cerrado separado por método.
+                db.execSQL("ALTER TABLE `work_cycles` ADD COLUMN `totalCollectedCash` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `work_cycles` ADD COLUMN `totalCollectedWallet` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("UPDATE `work_cycles` SET `totalCollectedCash` = `totalCollected`")
+            }
+        }
+
+        // v8 -> v9: guarda cuánto dinero de ayudantes se incluyó en cada
+        // liquidación para no sumarlo dos veces en las entregas parciales.
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cash_liquidations` ADD COLUMN `helpersAmount` REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -137,6 +176,8 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_4_5)
                     .addMigrations(MIGRATION_5_6)
                     .addMigrations(MIGRATION_6_7)
+                    .addMigrations(MIGRATION_7_8)
+                    .addMigrations(MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onDestructiveMigration(db: SupportSQLiteDatabase) {

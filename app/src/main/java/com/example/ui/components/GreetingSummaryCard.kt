@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -38,7 +39,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.HelperProfile
+import com.example.data.model.PaymentMethod
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import java.text.NumberFormat
@@ -60,6 +65,10 @@ fun GreetingSummaryCard(
     account: UserAccount?,
     activeCycle: WorkCycle?,
     totalCollected: Double,
+    totalCollectedCash: Double = 0.0,
+    totalCollectedWallet: Double = 0.0,
+    helpersCollectedCash: Double = 0.0,
+    helpersCollectedWallet: Double = 0.0,
     totalPending: Double,
     totalClients: Int,
     completeDeliveries: Int,
@@ -145,10 +154,47 @@ fun GreetingSummaryCard(
                 }
             }
 
-            val helpersTotal = remember(helperProfiles) { helperProfiles.sumOf { it.totalReceived } }
-            val grandTotalCash = remember(totalCollected, helpersTotal) { totalCollected + helpersTotal }
+            var selectedMethod by remember { mutableStateOf(PaymentMethod.CASH) }
+            val helpersCash = remember(helperProfiles) { helperProfiles.sumOf { it.cashReceived } }
+            val helpersWallet = remember(helperProfiles) { helperProfiles.sumOf { it.walletReceived } }
+            val selectedMyTotal = if (selectedMethod == PaymentMethod.CASH) totalCollectedCash else totalCollectedWallet
+            val selectedHelpersTotal = if (selectedMethod == PaymentMethod.CASH) helpersCash else helpersWallet
+            val selectedGrandTotal = selectedMyTotal + selectedHelpersTotal
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            // Pestañas para separar el dinero en efectivo del dinero en wallet
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MethodTab(
+                    label = "Efectivo",
+                    amount = currencyFormat.format(totalCollectedCash),
+                    icon = Icons.Default.Payments,
+                    selected = selectedMethod == PaymentMethod.CASH,
+                    accent = Color(0xFF2E7D32),
+                    selectedContainer = Color(0xFFE8F5E9),
+                    onClick = { selectedMethod = PaymentMethod.CASH },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("tab_efectivo")
+                )
+                MethodTab(
+                    label = "Wallet",
+                    amount = currencyFormat.format(totalCollectedWallet),
+                    icon = Icons.Default.AccountBalanceWallet,
+                    selected = selectedMethod == PaymentMethod.WALLET,
+                    accent = Color(0xFF0277BD),
+                    selectedContainer = Color(0xFFE1F5FE),
+                    onClick = { selectedMethod = PaymentMethod.WALLET },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("tab_wallet")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Dual Financial Highlight: Dinero que he recogido & Dinero de Ayudantes
             Row(
@@ -167,7 +213,7 @@ fun GreetingSummaryCard(
                         horizontalAlignment = Alignment.Start
                     ) {
                         Text(
-                            text = "MI RECAUDO (PRINCIPAL)",
+                            text = "MI RECAUDO · ${selectedMethod.label.uppercase()}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -175,7 +221,7 @@ fun GreetingSummaryCard(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = currencyFormat.format(totalCollected),
+                            text = currencyFormat.format(selectedMyTotal),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -192,7 +238,7 @@ fun GreetingSummaryCard(
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (helpersTotal > 0) Color(0xFFE1F5FE) else MaterialTheme.colorScheme.surface
+                        containerColor = if (selectedHelpersTotal > 0) Color(0xFFE1F5FE) else MaterialTheme.colorScheme.surface
                     ),
                     modifier = Modifier.weight(1f),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -219,13 +265,13 @@ fun GreetingSummaryCard(
                         }
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = currencyFormat.format(helpersTotal),
+                            text = currencyFormat.format(selectedHelpersTotal),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color(0xFF01579B)
                         )
                         Text(
-                            text = if (helperProfiles.isNotEmpty()) "${helperProfiles.size} ayudante(s)" else "Sin ayudantes",
+                            text = if (helperProfiles.isNotEmpty()) "${helperProfiles.size} ayudante(s) · ${selectedMethod.label}" else "Sin ayudantes",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -279,7 +325,9 @@ fun GreetingSummaryCard(
                                             color = Color(0xFF01579B)
                                         )
                                         Text(
-                                            text = currencyFormat.format(helper.totalReceived),
+                                            text = currencyFormat.format(
+                                                if (selectedMethod == PaymentMethod.CASH) helper.cashReceived else helper.walletReceived
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color(0xFF0277BD)
@@ -325,7 +373,7 @@ fun GreetingSummaryCard(
                                 color = Color(0xFF1B5E20)
                             )
                             Text(
-                                text = currencyFormat.format(grandTotalCash),
+                                text = currencyFormat.format(selectedGrandTotal),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF2E7D32)
@@ -577,6 +625,59 @@ fun GreetingSummaryCard(
                     Spacer(modifier = Modifier.width(3.dp))
                     Text("Excel", fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Medium)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MethodTab(
+    label: String,
+    amount: String,
+    icon: ImageVector,
+    selected: Boolean,
+    accent: Color,
+    selectedContainer: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) selectedContainer else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) accent else MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Column {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp
+                )
+                Text(
+                    text = amount,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

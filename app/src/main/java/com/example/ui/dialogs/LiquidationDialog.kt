@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,6 +58,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.ClientRecord
 import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.HelperProfile
+import com.example.data.model.PaymentMethod
 import com.example.data.model.WorkCycle
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -68,9 +71,10 @@ fun LiquidationDialog(
     cycle: WorkCycle?,
     clients: List<ClientRecord>,
     liquidationRecords: List<CashLiquidationRecord>,
+    helperProfiles: List<HelperProfile>,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onConfirmLiquidation: (type: String, amount: Double, notes: String) -> Unit,
+    onConfirmLiquidation: (type: String, amount: Double, notes: String, includeHelpers: Boolean) -> Unit,
     onClearError: () -> Unit,
     onExportPdf: () -> Unit,
     onExportCsv: () -> Unit
@@ -80,11 +84,22 @@ fun LiquidationDialog(
     var notes by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("TOTAL") }
     var partialAmountText by remember { mutableStateOf("") }
+    var showHelpersPrompt by remember { mutableStateOf(false) }
 
     val totalAmount = remember(clients) { clients.sumOf { it.amountPaid } }
+    val totalAmountCash = remember(clients) { clients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid } }
+    val totalAmountWallet = remember(clients) { clients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid } }
     val totalPending = remember(clients) { clients.sumOf { it.pendingBalance } }
     val deliveredAmount = remember(liquidationRecords) { liquidationRecords.sumOf { it.amount } }
-    val amountToDeliver = (totalAmount - deliveredAmount).coerceAtLeast(0.0)
+    val helpersDeliveredAmount = remember(liquidationRecords) { liquidationRecords.sumOf { it.helpersAmount } }
+    val myDeliveredAmount = (deliveredAmount - helpersDeliveredAmount).coerceAtLeast(0.0)
+    val amountToDeliver = (totalAmount - myDeliveredAmount).coerceAtLeast(0.0)
+
+    val helpersTotal = remember(helperProfiles) { helperProfiles.sumOf { it.totalReceived } }
+    val helpersCash = remember(helperProfiles) { helperProfiles.sumOf { it.cashReceived } }
+    val helpersWallet = remember(helperProfiles) { helperProfiles.sumOf { it.walletReceived } }
+    val helpersRemaining = (helpersTotal - helpersDeliveredAmount).coerceAtLeast(0.0)
+    val hasHelpersMoney = helpersRemaining > 0.005
     val partialAmount = partialAmountText.replace(',', '.').toDoubleOrNull()
     val validPartialAmount = partialAmount != null && partialAmount > 0.0 && partialAmount <= amountToDeliver + 0.005
     val totalClients = clients.size
@@ -184,6 +199,27 @@ fun LiquidationDialog(
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFE8F5E9)) {
+                                Text(
+                                    text = "Efectivo: ${currencyFormat.format(totalAmountCash)}",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E7D32)
+                                )
+                            }
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFE1F5FE)) {
+                                Text(
+                                    text = "Wallet: ${currencyFormat.format(totalAmountWallet)}",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0277BD)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "$totalClients cliente(s) atendido(s)",
@@ -258,6 +294,41 @@ fun LiquidationDialog(
                                 "Se registrará y entregará todo este saldo; luego se cerrará el ciclo.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (helperProfiles.isNotEmpty() && helpersRemaining > 0.005) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFE1F5FE),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                "Dinero de ayudantes pendiente por entregar",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF01579B)
+                            )
+                            Text(
+                                currencyFormat.format(helpersRemaining),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0277BD)
+                            )
+                            Text(
+                                "Efectivo ${currencyFormat.format(helpersCash)} · Wallet ${currencyFormat.format(helpersWallet)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "Al liquidar te preguntaremos si deseas sumar este dinero.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF01579B)
                             )
                         }
                     }
@@ -352,12 +423,19 @@ fun LiquidationDialog(
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = currencyFormat.format(client.amountPaid),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = currencyFormat.format(client.amountPaid),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = client.paymentMethod.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (client.paymentMethod == PaymentMethod.WALLET) Color(0xFF0277BD) else Color(0xFF2E7D32)
+                                        )
+                                    }
                                 }
                                 if (index < clients.size - 1) {
                                     HorizontalDivider(
@@ -517,8 +595,12 @@ fun LiquidationDialog(
 
                     Button(
                         onClick = {
-                            val amount = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                            onConfirmLiquidation(selectedType, amount, notes)
+                            if (hasHelpersMoney) {
+                                showHelpersPrompt = true
+                            } else {
+                                val amount = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
+                                onConfirmLiquidation(selectedType, amount, notes, false)
+                            }
                         },
                         modifier = Modifier
                             .weight(1.4f)
@@ -536,5 +618,53 @@ fun LiquidationDialog(
                 }
             }
         }
+    }
+
+    if (showHelpersPrompt) {
+        AlertDialog(
+            onDismissRequest = { showHelpersPrompt = false },
+            title = { Text("¿Sumar el dinero de los ayudantes?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        "Tienes ${currencyFormat.format(helpersRemaining)} pendiente de entregar por tus ayudantes.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Efectivo: ${currencyFormat.format(helpersCash)} · Wallet: ${currencyFormat.format(helpersWallet)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "¿Deseas sumar ese dinero a esta liquidación?",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showHelpersPrompt = false
+                        val base = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
+                        onConfirmLiquidation(selectedType, base, notes, true)
+                    }
+                ) {
+                    Text("Sí, sumar")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showHelpersPrompt = false
+                        val base = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
+                        onConfirmLiquidation(selectedType, base, notes, false)
+                    }
+                ) {
+                    Text("No, solo mi dinero")
+                }
+            }
+        )
     }
 }

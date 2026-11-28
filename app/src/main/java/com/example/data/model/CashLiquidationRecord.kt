@@ -11,6 +11,8 @@ data class CashLiquidationRecord(
     val cycleId: Long,
     val type: String,
     val amount: Double,
+    /** Parte del monto que corresponde al dinero entregado por los ayudantes. */
+    val helpersAmount: Double = 0.0,
     val timestamp: Long = System.currentTimeMillis(),
     val notes: String = ""
 )

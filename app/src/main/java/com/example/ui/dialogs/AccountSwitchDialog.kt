@@ -25,10 +25,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwitchAccount
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,15 +68,20 @@ import com.example.data.model.UserAccount
 fun AccountSwitchDialog(
     activeAccount: UserAccount?,
     allAccounts: List<UserAccount>,
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onSelectAccount: (Long) -> Unit,
-    onCreateAccount: (username: String, businessName: String, pin: String) -> Unit
+    onCreateAccount: (username: String, businessName: String, pin: String) -> Unit,
+    onDeleteAccount: (Long) -> Unit,
+    onClearError: () -> Unit
 ) {
     var isCreatingNew by remember { mutableStateOf(false) }
     var newUsername by remember { mutableStateOf("") }
     var newBusinessName by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var usernameError by remember { mutableStateOf(false) }
+    var accountToDelete by remember { mutableStateOf<UserAccount?>(null) }
+    val pinIsValid = newPin.isEmpty() || newPin.length == 4
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -117,13 +125,13 @@ fun AccountSwitchDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Cuentas y Usuarios",
+                                text = "Mi Negocio · Cuentas y Usuarios",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Gestión local multi-usuario segura",
+                                text = "Agrega, elimina o protege cada usuario",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -160,6 +168,15 @@ fun AccountSwitchDialog(
                             color = Color(0xFF1B5E20)
                         )
                     }
+                }
+
+                if (errorMessage != null && !isCreatingNew) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -224,37 +241,57 @@ fun AccountSwitchDialog(
                                 }
                             }
 
-                            if (isSelected) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isSelected) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Activa",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Activa",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onSelectAccount(acc.id) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text("Cambiar", fontSize = 11.sp)
                                     }
                                 }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { onSelectAccount(acc.id) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.height(32.dp)
-                                ) {
-                                    Text("Cambiar", fontSize = 11.sp)
+
+                                if (allAccounts.size > 1) {
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    IconButton(
+                                        onClick = {
+                                            onClearError()
+                                            accountToDelete = acc
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Eliminar usuario",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -326,14 +363,38 @@ fun AccountSwitchDialog(
 
                             OutlinedTextField(
                                 value = newPin,
-                                onValueChange = { newPin = it },
-                                label = { Text("PIN de Acceso (Opcional, 4 dígitos)") },
+                                onValueChange = {
+                                    newPin = it.filter { ch -> ch.isDigit() }.take(4)
+                                    onClearError()
+                                },
+                                label = { Text("Clave de 4 dígitos (Opcional)") },
                                 leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                 visualTransformation = PasswordVisualTransformation(),
                                 singleLine = true,
+                                isError = !pinIsValid,
+                                supportingText = {
+                                    Text(
+                                        if (newPin.isEmpty())
+                                            "Déjala vacía si no quieres clave para este usuario."
+                                        else if (newPin.length < 4)
+                                            "Escribe los 4 dígitos de la clave."
+                                        else
+                                            "La app pedirá esta clave al abrir o cambiar a este usuario.",
+                                        fontSize = 10.sp
+                                    )
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
+
+                            if (errorMessage != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = errorMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(12.dp))
 
@@ -360,6 +421,7 @@ fun AccountSwitchDialog(
                                             newPin = ""
                                         }
                                     },
+                                    enabled = pinIsValid,
                                     modifier = Modifier.weight(1.2f),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                                 ) {
@@ -371,5 +433,44 @@ fun AccountSwitchDialog(
                 }
             }
         }
+    }
+
+    val target = accountToDelete
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { accountToDelete = null },
+            title = { Text("¿Eliminar usuario?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Se eliminará la cuenta \"${target.username}\" y todos sus datos:")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("• Ciclos, clientes y saldos pendientes", style = MaterialTheme.typography.bodySmall)
+                    Text("• Productos, liquidaciones e historial diario", style = MaterialTheme.typography.bodySmall)
+                    Text("• Perfiles y aportes de ayudantes", style = MaterialTheme.typography.bodySmall)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Esta acción no se puede deshacer. Si es la cuenta activa, la app cambiará automáticamente a otra cuenta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteAccount(target.id)
+                        accountToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Sí, eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { accountToDelete = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }

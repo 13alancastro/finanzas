@@ -7,6 +7,7 @@ import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperContribution
 import com.example.data.model.HelperProfile
+import com.example.data.model.PaymentMethod
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import kotlinx.coroutines.Dispatchers
@@ -96,11 +97,17 @@ class AccountingRepository(private val database: AppDatabase) {
 
     suspend fun createAccount(username: String, businessName: String, pin: String): Long {
         return withContext(Dispatchers.IO) {
+            val cleanUsername = username.trim()
+            val cleanPin = pin.trim()
+            require(cleanUsername.isNotEmpty()) { "Escribe un nombre de usuario" }
+            require(cleanPin.isEmpty() || (cleanPin.length == 4 && cleanPin.all { it.isDigit() })) {
+                "La clave debe tener exactamente 4 dígitos, o dejarse vacía"
+            }
             val id = accountDao.insertAccount(
                 UserAccount(
-                    username = username.trim(),
-                    businessName = businessName.trim().ifEmpty { "Negocio $username" },
-                    pin = pin.trim(),
+                    username = cleanUsername,
+                    businessName = businessName.trim().ifEmpty { "Negocio $cleanUsername" },
+                    pin = cleanPin,
                     isActive = false
                 )
             )
@@ -114,6 +121,49 @@ class AccountingRepository(private val database: AppDatabase) {
                 )
             )
             id
+        }
+    }
+
+    /**
+     * Elimina una cuenta junto con todos sus datos (ciclos, clientes, productos,
+     * liquidaciones, ayudantes e historial). Nunca elimina la última cuenta.
+     * Si la cuenta eliminada era la activa, activa otra automáticamente.
+     */
+    suspend fun deleteAccount(accountId: Long) {
+        val nextActiveId = withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val total = accountDao.getAccountCount()
+                require(total > 1) {
+                    "No puedes eliminar la única cuenta. Crea otra cuenta primero."
+                }
+                val target = accountDao.getAccountById(accountId)
+                    ?: throw IllegalArgumentException("La cuenta ya no existe")
+
+                // Borrar primero los datos dependientes de la cuenta.
+                helperDao.deleteAllContributionsForAccount(accountId)
+                helperDao.deleteAllProfilesForAccount(accountId)
+                dailyCollectionDao.deleteAllForAccount(accountId)
+                cashLiquidationDao.deleteAllForAccount(accountId)
+                productDao.deleteAllProductsForAccount(accountId)
+                clientDao.deleteAllClientsForAccount(accountId)
+                cycleDao.deleteAllCyclesForAccount(accountId)
+                accountDao.deleteAccount(accountId)
+
+                if (target.isActive) {
+                    val next = accountDao.getAllAccountsList().firstOrNull()
+                    if (next != null) {
+                        accountDao.setActiveAccount(next.id)
+                        next.id
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+        }
+        if (nextActiveId != null) {
+            ensureActiveCycle(nextActiveId)
         }
     }
 
@@ -153,6 +203,8 @@ class AccountingRepository(private val database: AppDatabase) {
                 // 1. Dinero que yo recogí (clientes de la ruta)
                 val clients = clientDao.getClientsForCycle(cycleId)
                 val myCollected = clients.sumOf { it.amountPaid }
+                val myCollectedCash = clients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid }
+                val myCollectedWallet = clients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid }
 
                 // 2. Productos disponibles que vendí
                 val soldProducts = productDao.getSoldProductsForAccount(accountId)
@@ -167,8 +219,14 @@ class AccountingRepository(private val database: AppDatabase) {
                 // 3. Dinero que cada ayudante recaudó
                 val helperProfiles = helperDao.getProfilesForAccount(accountId)
                 val helpersCollected = helperProfiles.sumOf { it.totalReceived }
+                val helpersCollectedCash = helperProfiles.sumOf { it.cashReceived }
+                val helpersCollectedWallet = helperProfiles.sumOf { it.walletReceived }
                 val helpersSummary = if (helperProfiles.isNotEmpty()) {
-                    helperProfiles.joinToString("; ") { "${it.name}: $${String.format(java.util.Locale.US, "%.2f", it.totalReceived)}" }
+                    helperProfiles.joinToString("; ") {
+                        "${it.name}: $${String.format(java.util.Locale.US, "%.2f", it.totalReceived)}" +
+                            " (Efectivo $${String.format(java.util.Locale.US, "%.2f", it.cashReceived)}" +
+                            " / Wallet $${String.format(java.util.Locale.US, "%.2f", it.walletReceived)})"
+                    }
                 } else {
                     "Sin ayudantes registrados"
                 }
@@ -212,10 +270,14 @@ class AccountingRepository(private val database: AppDatabase) {
                     totalCollected = grandTotal,
                     clientCount = clients.size,
                     myCollectedAmount = myCollected,
+                    myCollectedCash = myCollectedCash,
+                    myCollectedWallet = myCollectedWallet,
                     productsSoldCount = soldCount,
                     productsSoldAmount = soldAmount,
                     productsSoldSummary = soldSummary,
                     helpersCollectedAmount = helpersCollected,
+                    helpersCollectedCash = helpersCollectedCash,
+                    helpersCollectedWallet = helpersCollectedWallet,
                     helpersSummary = helpersSummary,
                     rejectedClientsCount = rejectedCount,
                     rejectedClientsSummary = rejectedSummary,
@@ -233,6 +295,8 @@ class AccountingRepository(private val database: AppDatabase) {
                         status = "COMPLETED",
                         endTime = System.currentTimeMillis(),
                         totalCollected = myCollected,
+                        totalCollectedCash = myCollectedCash,
+                        totalCollectedWallet = myCollectedWallet,
                         totalPending = clients.sumOf { it.pendingBalance },
                         totalClients = clients.size,
                         completeDeliveries = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED },
@@ -285,13 +349,14 @@ class AccountingRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun updateHelperProfileBalance(profileId: Long, newBalance: Double) {
-        require(newBalance >= 0.0) { "El saldo no puede ser negativo" }
+    suspend fun updateHelperProfileBalance(profileId: Long, cashBalance: Double, walletBalance: Double) {
+        require(cashBalance >= 0.0 && walletBalance >= 0.0) { "El saldo no puede ser negativo" }
         withContext(Dispatchers.IO) {
             database.withTransaction {
                 val current = helperDao.getProfileById(profileId)
                 val previousBalance = current?.totalReceived ?: 0.0
-                helperDao.updateProfileBalance(profileId, newBalance)
+                val newBalance = cashBalance + walletBalance
+                helperDao.updateProfileBalance(profileId, newBalance, cashBalance, walletBalance)
                 // Registrar solo la diferencia para no inflar el historial de aportes.
                 val delta = newBalance - previousBalance
                 if (delta != 0.0) {
@@ -299,6 +364,7 @@ class AccountingRepository(private val database: AppDatabase) {
                         HelperContribution(
                             helperProfileId = profileId,
                             amount = delta,
+                            paymentMethod = PaymentMethod.CASH,
                             timestamp = System.currentTimeMillis()
                         )
                     )
@@ -316,15 +382,22 @@ class AccountingRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun addHelperContribution(profileId: Long, amount: Double) {
+    suspend fun addHelperContribution(profileId: Long, amount: Double, paymentMethod: PaymentMethod) {
         require(amount > 0.0) { "El monto debe ser mayor que cero" }
         withContext(Dispatchers.IO) {
             database.withTransaction {
                 val timestamp = System.currentTimeMillis()
                 helperDao.insertContribution(
-                    HelperContribution(helperProfileId = profileId, amount = amount, timestamp = timestamp)
+                    HelperContribution(
+                        helperProfileId = profileId,
+                        amount = amount,
+                        paymentMethod = paymentMethod,
+                        timestamp = timestamp
+                    )
                 )
-                helperDao.addToTotal(profileId, amount)
+                val cashAmount = if (paymentMethod == PaymentMethod.CASH) amount else 0.0
+                val walletAmount = if (paymentMethod == PaymentMethod.WALLET) amount else 0.0
+                helperDao.addToTotals(profileId, amount, cashAmount, walletAmount)
             }
         }
     }
@@ -334,7 +407,8 @@ class AccountingRepository(private val database: AppDatabase) {
         accountId: Long,
         type: String,
         requestedAmount: Double,
-        notes: String = ""
+        notes: String = "",
+        includeHelpers: Boolean = false
     ): WorkCycle? {
         return withContext(Dispatchers.IO) {
             database.withTransaction {
@@ -344,16 +418,27 @@ class AccountingRepository(private val database: AppDatabase) {
 
                 val clients = clientDao.getClientsForCycle(cycleId)
                 val totalPaid = clients.sumOf { it.amountPaid }
+                val totalPaidCash = clients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid }
+                val totalPaidWallet = clients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid }
                 val alreadyDelivered = cashLiquidationDao.getTotalDeliveredForCycle(cycleId)
-                val outstanding = (totalPaid - alreadyDelivered).coerceAtLeast(0.0)
+                val alreadyHelpersDelivered = cashLiquidationDao.getTotalHelpersDeliveredForCycle(cycleId)
+
+                // Dinero propio pendiente y dinero de ayudantes pendiente por entregar.
+                val myDelivered = (alreadyDelivered - alreadyHelpersDelivered).coerceAtLeast(0.0)
+                val myOutstanding = (totalPaid - myDelivered).coerceAtLeast(0.0)
+                val helpersTotal = helperDao.getProfilesForAccount(accountId).sumOf { it.totalReceived }
+                val helpersRemaining = (helpersTotal - alreadyHelpersDelivered).coerceAtLeast(0.0)
+                val helpersToAdd = if (includeHelpers && helpersRemaining > 0.005) helpersRemaining else 0.0
+
                 require(type == "PARTIAL" || type == "TOTAL") { "Tipo de liquidación inválido" }
-                val amount = if (type == "TOTAL") outstanding else requestedAmount
-                require(amount >= 0.0 && (type == "TOTAL" || amount > 0.0)) {
+                val baseAmount = if (type == "TOTAL") myOutstanding else requestedAmount
+                require(baseAmount >= 0.0 && (type == "TOTAL" || baseAmount > 0.0)) {
                     "El monto de la liquidación parcial debe ser mayor que cero"
                 }
-                require(amount <= outstanding + 0.005) {
+                require(baseAmount <= myOutstanding + 0.005) {
                     "El monto no puede superar el saldo pendiente de liquidar"
                 }
+                val amount = baseAmount + helpersToAdd
 
                 cashLiquidationDao.insert(
                     CashLiquidationRecord(
@@ -361,6 +446,7 @@ class AccountingRepository(private val database: AppDatabase) {
                         cycleId = cycleId,
                         type = type,
                         amount = amount,
+                        helpersAmount = helpersToAdd,
                         notes = notes.trim()
                     )
                 )
@@ -375,6 +461,8 @@ class AccountingRepository(private val database: AppDatabase) {
                         status = "LIQUIDATED",
                         endTime = System.currentTimeMillis(),
                         totalCollected = totalPaid,
+                        totalCollectedCash = totalPaidCash,
+                        totalCollectedWallet = totalPaidWallet,
                         totalPending = totalPending,
                         totalClients = clients.size,
                         completeDeliveries = fullCount,

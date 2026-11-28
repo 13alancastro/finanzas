@@ -31,6 +31,12 @@ interface AccountDao {
     @Query("UPDATE user_accounts SET isActive = CASE WHEN id = :selectedId THEN 1 ELSE 0 END")
     suspend fun setActiveAccount(selectedId: Long)
 
+    @Query("SELECT * FROM user_accounts ORDER BY id ASC")
+    suspend fun getAllAccountsList(): List<UserAccount>
+
     @Query("SELECT COUNT(*) FROM user_accounts")
     suspend fun getAccountCount(): Int
+
+    @Query("DELETE FROM user_accounts WHERE id = :accountId")
+    suspend fun deleteAccount(accountId: Long)
 }

@@ -9,6 +9,7 @@ import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.PaymentMethod
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import java.io.File
@@ -65,15 +66,17 @@ object ReportExporter {
 
         // Summary Card Box
         paint.color = Color.parseColor("#EBF5EE")
-        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 195f, 10f, 10f, paint)
+        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 210f, 10f, 10f, paint)
 
         paint.color = Color.parseColor("#A1F2B9")
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f
-        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 195f, 10f, 10f, paint)
+        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 210f, 10f, 10f, paint)
         paint.style = Paint.Style.FILL
 
         val totalAmount = clients.sumOf { it.amountPaid }
+        val totalAmountCash = clients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid }
+        val totalAmountWallet = clients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid }
         val totalPending = clients.sumOf { it.pendingBalance }
         val completeDeliveries = clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED }
         val rejections = clients.count { it.deliveryStatus == DeliveryStatus.HAS_REJECTIONS }
@@ -91,12 +94,19 @@ object ReportExporter {
         canvas.drawText("Saldo Pendiente / Por Cobrar: ${currencyFormat.format(totalPending)}", 270f, 148f, textPaint)
 
         textPaint.textSize = 11f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textPaint.color = Color.parseColor("#2E7D32")
+        canvas.drawText("Efectivo: ${currencyFormat.format(totalAmountCash)}", 36f, 168f, textPaint)
+        textPaint.color = Color.parseColor("#0277BD")
+        canvas.drawText("Wallet: ${currencyFormat.format(totalAmountWallet)}", 220f, 168f, textPaint)
+
+        textPaint.textSize = 11f
         textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         textPaint.color = Color.parseColor("#333333")
-        canvas.drawText("Clientes: ${clients.size}   |   Completos: $completeDeliveries   |   Con Rechazos: $rejections", 36f, 172f, textPaint)
+        canvas.drawText("Clientes: ${clients.size}   |   Completos: $completeDeliveries   |   Con Rechazos: $rejections", 36f, 190f, textPaint)
 
         // Table Header
-        var currentY = 215f
+        var currentY = 228f
         paint.color = Color.parseColor("#0B6638")
         canvas.drawRect(24f, currentY, pageWidth - 24f, currentY + 24f, paint)
 
@@ -106,9 +116,10 @@ object ReportExporter {
 
         canvas.drawText("#", 28f, currentY + 16f, textPaint)
         canvas.drawText("CLIENTE", 48f, currentY + 16f, textPaint)
-        canvas.drawText("COBRADO", 175f, currentY + 16f, textPaint)
-        canvas.drawText("PENDIENTE", 245f, currentY + 16f, textPaint)
-        canvas.drawText("ESTADO", 325f, currentY + 16f, textPaint)
+        canvas.drawText("COBRADO", 160f, currentY + 16f, textPaint)
+        canvas.drawText("MÉTODO", 220f, currentY + 16f, textPaint)
+        canvas.drawText("PENDIENTE", 270f, currentY + 16f, textPaint)
+        canvas.drawText("ESTADO", 335f, currentY + 16f, textPaint)
         canvas.drawText("ALARMA / NOTAS", 400f, currentY + 16f, textPaint)
 
         currentY += 26f
@@ -132,19 +143,22 @@ object ReportExporter {
             val clientNameSafe = if (client.name.length > 20) client.name.take(18) + ".." else client.name
             canvas.drawText(clientNameSafe, 48f, currentY + 15f, textPaint)
 
-            canvas.drawText(currencyFormat.format(client.amountPaid), 175f, currentY + 15f, textPaint)
+            canvas.drawText(currencyFormat.format(client.amountPaid), 160f, currentY + 15f, textPaint)
+
+            textPaint.color = if (client.paymentMethod == PaymentMethod.WALLET) Color.parseColor("#0277BD") else Color.parseColor("#2E7D32")
+            canvas.drawText(client.paymentMethod.label, 220f, currentY + 15f, textPaint)
 
             if (client.pendingBalance > 0) {
                 textPaint.color = Color.parseColor("#C62828")
-                canvas.drawText(currencyFormat.format(client.pendingBalance), 245f, currentY + 15f, textPaint)
+                canvas.drawText(currencyFormat.format(client.pendingBalance), 270f, currentY + 15f, textPaint)
             } else {
                 textPaint.color = Color.parseColor("#666666")
-                canvas.drawText("$0.00", 245f, currentY + 15f, textPaint)
+                canvas.drawText("$0.00", 270f, currentY + 15f, textPaint)
             }
 
             val statusText = if (client.deliveryStatus == DeliveryStatus.COMPLETED) "Completo" else "Rechazos"
             textPaint.color = if (client.deliveryStatus == DeliveryStatus.COMPLETED) Color.parseColor("#0B6638") else Color.parseColor("#D97706")
-            canvas.drawText(statusText, 325f, currentY + 15f, textPaint)
+            canvas.drawText(statusText, 335f, currentY + 15f, textPaint)
 
             textPaint.color = Color.parseColor("#333333")
             val alarmNote = when {
@@ -190,6 +204,8 @@ object ReportExporter {
         val csvFile = File(reportsDir, fileName)
 
         val totalAmount = clients.sumOf { it.amountPaid }
+        val totalAmountCash = clients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid }
+        val totalAmountWallet = clients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid }
         val totalPending = clients.sumOf { it.pendingBalance }
 
         val sb = java.lang.StringBuilder()
@@ -200,10 +216,12 @@ object ReportExporter {
         sb.append("Ciclo:;\"${cycle.title}\"\n")
         sb.append("Fecha de Liquidación:;\"${dateFormat.format(Date())}\"\n")
         sb.append("Total Cobrado:;\"${currencyFormat.format(totalAmount)}\"\n")
+        sb.append("Total Cobrado Efectivo:;\"${currencyFormat.format(totalAmountCash)}\"\n")
+        sb.append("Total Cobrado Wallet:;\"${currencyFormat.format(totalAmountWallet)}\"\n")
         sb.append("Total Saldo Pendiente:;\"${currencyFormat.format(totalPending)}\"\n")
         sb.append("Total Clientes:;${clients.size}\n\n")
 
-        sb.append("ID;Cliente;Monto Cobrado;Saldo Pendiente;Recordatorio Alarma;Teléfono;Dirección;Estado de Entrega;Producto Rechazado;Lleva Obsequio;Notas / Descripción\n")
+        sb.append("ID;Cliente;Método de Pago;Monto Cobrado;Saldo Pendiente;Recordatorio Alarma;Teléfono;Dirección;Estado de Entrega;Producto Rechazado;Lleva Obsequio;Notas / Descripción\n")
 
         clients.forEachIndexed { index, client ->
             val status = if (client.deliveryStatus == DeliveryStatus.COMPLETED) "Pedido Completo" else "Hubo Rechazos"
@@ -213,7 +231,7 @@ object ReportExporter {
             val sanitizedNotes = client.description.replace("\"", "\"\"")
             val sanitizedRejected = client.rejectedProduct.replace("\"", "\"\"")
 
-            sb.append("${index + 1};\"$sanitizedName\";${client.amountPaid};${client.pendingBalance};\"$alarmStr\";\"${client.phone}\";\"${client.address}\";\"$status\";\"$sanitizedRejected\";\"$gift\";\"$sanitizedNotes\"\n")
+            sb.append("${index + 1};\"$sanitizedName\";\"${client.paymentMethod.label}\";${client.amountPaid};${client.pendingBalance};\"$alarmStr\";\"${client.phone}\";\"${client.address}\";\"$status\";\"$sanitizedRejected\";\"$gift\";\"$sanitizedNotes\"\n")
         }
 
         FileOutputStream(csvFile).use { out ->
@@ -228,7 +246,11 @@ object ReportExporter {
         dateTitle: String,
         dateOnly: String,
         myCollected: Double,
+        myCollectedCash: Double,
+        myCollectedWallet: Double,
         helpersCollected: Double,
+        helpersCollectedCash: Double,
+        helpersCollectedWallet: Double,
         helpersSummary: String,
         liquidatedAmount: Double,
         liquidatedSummary: String,
@@ -283,12 +305,12 @@ object ReportExporter {
 
         // Summary Card Box
         paint.color = Color.parseColor("#FFF8E1")
-        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 225f, 10f, 10f, paint)
+        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 250f, 10f, 10f, paint)
 
         paint.color = Color.parseColor("#FFE082")
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f
-        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 225f, 10f, 10f, paint)
+        canvas.drawRoundRect(24f, 105f, pageWidth - 24f, 250f, 10f, 10f, paint)
         paint.style = Paint.Style.FILL
 
         textPaint.color = Color.parseColor("#B71C1C")
@@ -306,19 +328,33 @@ object ReportExporter {
         textPaint.textSize = 10.5f
         textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         textPaint.color = Color.parseColor("#212121")
-        canvas.drawText("• Recaudado principalmente: ${currencyFormat.format(myCollected)}", 36f, 164f, textPaint)
-        val helpersTextSafe = if (helpersSummary.isNotBlank() && helpersSummary != "Sin ayudantes registrados") " ($helpersSummary)" else ""
-        val helpersDisplay = if (helpersTextSafe.length > 50) helpersTextSafe.take(48) + ".." else helpersTextSafe
-        canvas.drawText("• Entregado por ayudantes: ${currencyFormat.format(helpersCollected)}$helpersDisplay", 36f, 180f, textPaint)
+        canvas.drawText("• Recaudado principalmente: ${currencyFormat.format(myCollected)}", 36f, 162f, textPaint)
+        textPaint.color = Color.parseColor("#2E7D32")
+        canvas.drawText("   Efectivo: ${currencyFormat.format(myCollectedCash)}", 250f, 162f, textPaint)
+        textPaint.color = Color.parseColor("#0277BD")
+        canvas.drawText("Wallet: ${currencyFormat.format(myCollectedWallet)}", 400f, 162f, textPaint)
 
+        textPaint.color = Color.parseColor("#212121")
+        val helpersTextSafe = if (helpersSummary.isNotBlank() && helpersSummary != "Sin ayudantes registrados") " ($helpersSummary)" else ""
+        val helpersDisplay = if (helpersTextSafe.length > 45) helpersTextSafe.take(43) + ".." else helpersTextSafe
+        canvas.drawText("• Entregado por ayudantes: ${currencyFormat.format(helpersCollected)}$helpersDisplay", 36f, 180f, textPaint)
+        textPaint.color = Color.parseColor("#2E7D32")
+        canvas.drawText("   Efectivo: ${currencyFormat.format(helpersCollectedCash)}", 250f, 180f, textPaint)
+        textPaint.color = Color.parseColor("#0277BD")
+        canvas.drawText("Wallet: ${currencyFormat.format(helpersCollectedWallet)}", 400f, 180f, textPaint)
+
+        textPaint.color = Color.parseColor("#212121")
         val liqSafe = if (liquidatedSummary.isNotBlank() && liquidatedSummary != "Sin liquidaciones entregadas") " ($liquidatedSummary)" else ""
         val liqDisplay = if (liqSafe.length > 50) liqSafe.take(48) + ".." else liqSafe
-        canvas.drawText("• Dinero liquidado: ${currencyFormat.format(liquidatedAmount)}$liqDisplay", 36f, 196f, textPaint)
+        canvas.drawText("• Dinero liquidado: ${currencyFormat.format(liquidatedAmount)}$liqDisplay", 36f, 198f, textPaint)
 
-        canvas.drawText("Clientes: ${clients.size} | Completos: $completedCount | Rechazos: ${rejectedClients.size} | Fotos: $photoCount", 36f, 214f, textPaint)
+        canvas.drawText("Clientes: ${clients.size} | Completos: $completedCount | Rechazos: ${rejectedClients.size} | Fotos: $photoCount", 36f, 218f, textPaint)
+        textPaint.color = Color.parseColor("#616161")
+        textPaint.textSize = 9.5f
+        canvas.drawText("Gran Total = Mi recaudo + Ayudantes + Productos vendidos", 36f, 236f, textPaint)
 
         // Table Header
-        var currentY = 240f
+        var currentY = 262f
         fun drawTableHeader(c: android.graphics.Canvas, y: Float) {
             paint.color = Color.parseColor("#C62828")
             c.drawRect(24f, y, pageWidth - 24f, y + 22f, paint)
@@ -329,10 +365,11 @@ object ReportExporter {
 
             c.drawText("#", 28f, y + 15f, textPaint)
             c.drawText("CLIENTE", 46f, y + 15f, textPaint)
-            c.drawText("COBRADO", 175f, y + 15f, textPaint)
-            c.drawText("PENDIENTE", 240f, y + 15f, textPaint)
-            c.drawText("ESTADO", 310f, y + 15f, textPaint)
-            c.drawText("FOTO", 365f, y + 15f, textPaint)
+            c.drawText("COBRADO", 150f, y + 15f, textPaint)
+            c.drawText("MÉTODO", 205f, y + 15f, textPaint)
+            c.drawText("PENDIENTE", 255f, y + 15f, textPaint)
+            c.drawText("ESTADO", 315f, y + 15f, textPaint)
+            c.drawText("FOTO", 370f, y + 15f, textPaint)
             c.drawText("DETALLE / RECHAZO", 410f, y + 15f, textPaint)
         }
 
@@ -376,23 +413,26 @@ object ReportExporter {
             val nameSafe = if (client.name.length > 20) client.name.take(18) + ".." else client.name
             canvas.drawText(nameSafe, 46f, currentY + 14f, textPaint)
 
-            canvas.drawText(currencyFormat.format(client.amountPaid), 175f, currentY + 14f, textPaint)
+            canvas.drawText(currencyFormat.format(client.amountPaid), 150f, currentY + 14f, textPaint)
+
+            textPaint.color = if (client.paymentMethod == PaymentMethod.WALLET) Color.parseColor("#0277BD") else Color.parseColor("#2E7D32")
+            canvas.drawText(client.paymentMethod.label, 205f, currentY + 14f, textPaint)
 
             if (client.pendingBalance > 0) {
                 textPaint.color = Color.parseColor("#C62828")
-                canvas.drawText(currencyFormat.format(client.pendingBalance), 240f, currentY + 14f, textPaint)
+                canvas.drawText(currencyFormat.format(client.pendingBalance), 255f, currentY + 14f, textPaint)
             } else {
                 textPaint.color = Color.parseColor("#757575")
-                canvas.drawText("$0.00", 240f, currentY + 14f, textPaint)
+                canvas.drawText("$0.00", 255f, currentY + 14f, textPaint)
             }
 
             val statusText = if (client.deliveryStatus == DeliveryStatus.COMPLETED) "Completo" else "Rechazo"
             textPaint.color = if (client.deliveryStatus == DeliveryStatus.COMPLETED) Color.parseColor("#2E7D32") else Color.parseColor("#C62828")
-            canvas.drawText(statusText, 310f, currentY + 14f, textPaint)
+            canvas.drawText(statusText, 315f, currentY + 14f, textPaint)
 
             val hasPhoto = !client.giftPhotoFileName.isNullOrBlank() || client.hasGift
             textPaint.color = if (hasPhoto) Color.parseColor("#0277BD") else Color.parseColor("#757575")
-            canvas.drawText(if (hasPhoto) "✓ Sí" else "-", 365f, currentY + 14f, textPaint)
+            canvas.drawText(if (hasPhoto) "✓ Sí" else "-", 370f, currentY + 14f, textPaint)
 
             textPaint.color = Color.parseColor("#424242")
             val note = when {

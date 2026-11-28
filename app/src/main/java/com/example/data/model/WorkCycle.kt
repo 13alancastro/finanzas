@@ -14,6 +14,8 @@ data class WorkCycle(
     val endTime: Long? = null,
     val status: String = "ACTIVE", // "ACTIVE", "LIQUIDATED"
     val totalCollected: Double = 0.0,
+    val totalCollectedCash: Double = 0.0,
+    val totalCollectedWallet: Double = 0.0,
     val totalPending: Double = 0.0,
     val totalClients: Int = 0,
     val completeDeliveries: Int = 0,

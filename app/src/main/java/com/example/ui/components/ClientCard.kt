@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Warning
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
+import com.example.data.model.PaymentMethod
 import java.io.File
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -136,6 +139,33 @@ fun ClientCard(
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                    }
+
+                    // Método de pago: Efectivo o Wallet
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val isWalletPayment = client.paymentMethod == PaymentMethod.WALLET
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isWalletPayment) Color(0xFFE1F5FE) else Color(0xFFE8F5E9)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isWalletPayment) Icons.Default.AccountBalanceWallet else Icons.Default.Payments,
+                                contentDescription = null,
+                                tint = if (isWalletPayment) Color(0xFF0277BD) else Color(0xFF2E7D32),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = client.paymentMethod.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isWalletPayment) Color(0xFF01579B) else Color(0xFF1B5E20)
+                            )
+                        }
                     }
 
                     if (client.pendingBalance > 0) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -28,6 +29,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.HelperProfile
+import com.example.data.model.PaymentMethod
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -64,9 +69,10 @@ fun HelpersDialog(
     onDismiss: () -> Unit,
     onCreateProfile: (String) -> Unit,
     onUpdateProfileName: (profileId: Long, newName: String) -> Unit,
-    onUpdateProfileBalance: (profileId: Long, newBalance: Double) -> Unit,
+    onUpdateProfileBalance: (profileId: Long, cashBalance: Double, walletBalance: Double) -> Unit,
     onDeleteProfile: (profileId: Long) -> Unit,
-    onAddMoney: (profileId: Long, amount: Double) -> Unit,
+    onAddMoney: (profileId: Long, amount: Double, paymentMethod: PaymentMethod) -> Unit,
+    onShowTotals: () -> Unit,
     onClearError: () -> Unit
 ) {
     var newName by remember { mutableStateOf("") }
@@ -157,6 +163,8 @@ fun HelpersDialog(
                             onClick = {
                                 onCreateProfile(newName.trim())
                                 newName = ""
+                                // Al crear un perfil se abre la ventana con el dinero total
+                                onShowTotals()
                             },
                             enabled = newName.isNotBlank(),
                             modifier = Modifier
@@ -168,6 +176,30 @@ fun HelpersDialog(
                             Text("Guardar Perfil")
                         }
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Acceso a la ventana con el dinero total (mi recaudo + ayudantes)
+                OutlinedButton(
+                    onClick = onShowTotals,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("show_totals_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccountBalanceWallet,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = Color(0xFF0277BD)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Ver dinero total (efectivo + wallet)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
                 }
 
                 if (errorMessage != null) {
@@ -208,9 +240,9 @@ fun HelpersDialog(
                             HelperProfileCard(
                                 profile = profile,
                                 onUpdateName = { newNameVal -> onUpdateProfileName(profile.id, newNameVal) },
-                                onUpdateBalance = { newBal -> onUpdateProfileBalance(profile.id, newBal) },
+                                onUpdateBalance = { cash, wallet -> onUpdateProfileBalance(profile.id, cash, wallet) },
                                 onDelete = { onDeleteProfile(profile.id) },
-                                onAddMoney = { amount -> onAddMoney(profile.id, amount) },
+                                onAddMoney = { amount, method -> onAddMoney(profile.id, amount, method) },
                                 onClearError = onClearError
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -234,9 +266,9 @@ fun HelpersDialog(
 private fun HelperProfileCard(
     profile: HelperProfile,
     onUpdateName: (String) -> Unit,
-    onUpdateBalance: (Double) -> Unit,
+    onUpdateBalance: (cash: Double, wallet: Double) -> Unit,
     onDelete: () -> Unit,
-    onAddMoney: (Double) -> Unit,
+    onAddMoney: (amount: Double, paymentMethod: PaymentMethod) -> Unit,
     onClearError: () -> Unit
 ) {
     val currency = remember { NumberFormat.getCurrencyInstance(Locale.US) }
@@ -247,10 +279,16 @@ private fun HelperProfileCard(
     var editedName by remember(profile.name) { mutableStateOf(profile.name) }
 
     var isModifyingBalance by remember { mutableStateOf(false) }
-    var editedBalanceText by remember(profile.totalReceived) {
-        mutableStateOf(String.format(Locale.US, "%.2f", profile.totalReceived))
+    var editedCashText by remember(profile.cashReceived) {
+        mutableStateOf(String.format(Locale.US, "%.2f", profile.cashReceived))
     }
-    val parsedEditedBalance = editedBalanceText.replace(',', '.').toDoubleOrNull()
+    var editedWalletText by remember(profile.walletReceived) {
+        mutableStateOf(String.format(Locale.US, "%.2f", profile.walletReceived))
+    }
+    val parsedEditedCash = editedCashText.replace(',', '.').toDoubleOrNull()
+    val parsedEditedWallet = editedWalletText.replace(',', '.').toDoubleOrNull()
+
+    var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -410,13 +448,13 @@ private fun HelperProfileCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Total Balance Display & "Modificar Saldo" button
+            // Saldos separados: Efectivo y Wallet
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "Saldo acumulado:",
                         style = MaterialTheme.typography.labelSmall,
@@ -428,11 +466,41 @@ private fun HelperProfileCard(
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFE8F5E9)
+                        ) {
+                            Text(
+                                text = "Efectivo ${currency.format(profile.cashReceived)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF2E7D32),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFE1F5FE)
+                        ) {
+                            Text(
+                                text = "Wallet ${currency.format(profile.walletReceived)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0277BD),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
 
                 OutlinedButton(
                     onClick = {
-                        editedBalanceText = String.format(Locale.US, "%.2f", profile.totalReceived)
+                        editedCashText = String.format(Locale.US, "%.2f", profile.cashReceived)
+                        editedWalletText = String.format(Locale.US, "%.2f", profile.walletReceived)
                         isModifyingBalance = !isModifyingBalance
                         onClearError()
                     },
@@ -469,15 +537,29 @@ private fun HelperProfileCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        OutlinedTextField(
-                            value = editedBalanceText,
-                            onValueChange = { editedBalanceText = it },
-                            label = { Text("Nuevo saldo total") },
-                            prefix = { Text("$ ") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = editedCashText,
+                                onValueChange = { editedCashText = it },
+                                label = { Text("Efectivo", fontSize = 11.sp) },
+                                prefix = { Text("$ ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = editedWalletText,
+                                onValueChange = { editedWalletText = it },
+                                label = { Text("Wallet", fontSize = 11.sp) },
+                                prefix = { Text("$ ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -489,12 +571,13 @@ private fun HelperProfileCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Button(
                                 onClick = {
-                                    parsedEditedBalance?.let {
-                                        onUpdateBalance(it)
+                                    if (parsedEditedCash != null && parsedEditedWallet != null) {
+                                        onUpdateBalance(parsedEditedCash, parsedEditedWallet)
                                         isModifyingBalance = false
                                     }
                                 },
-                                enabled = parsedEditedBalance != null && parsedEditedBalance >= 0.0
+                                enabled = parsedEditedCash != null && parsedEditedCash >= 0.0 &&
+                                    parsedEditedWallet != null && parsedEditedWallet >= 0.0
                             ) {
                                 Text("Guardar saldo")
                             }
@@ -514,6 +597,44 @@ private fun HelperProfileCard(
             Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = selectedPaymentMethod == PaymentMethod.CASH,
+                    onClick = { selectedPaymentMethod = PaymentMethod.CASH },
+                    label = { Text("Efectivo", fontSize = 11.sp) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(14.dp))
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFE8F5E9),
+                        selectedLabelColor = Color(0xFF2E7D32),
+                        selectedLeadingIconColor = Color(0xFF2E7D32)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("helper_cash_chip_${profile.id}")
+                )
+                FilterChip(
+                    selected = selectedPaymentMethod == PaymentMethod.WALLET,
+                    onClick = { selectedPaymentMethod = PaymentMethod.WALLET },
+                    label = { Text("Wallet", fontSize = 11.sp) },
+                    leadingIcon = {
+                        Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(14.dp))
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFE1F5FE),
+                        selectedLabelColor = Color(0xFF0277BD),
+                        selectedLeadingIconColor = Color(0xFF0277BD)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("helper_wallet_chip_${profile.id}")
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
@@ -530,7 +651,7 @@ private fun HelperProfileCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = {
-                        parsedAmountToAdd?.let(onAddMoney)
+                        parsedAmountToAdd?.let { onAddMoney(it, selectedPaymentMethod) }
                         amountToAddText = ""
                     },
                     enabled = parsedAmountToAdd != null && parsedAmountToAdd > 0.0,
@@ -538,7 +659,11 @@ private fun HelperProfileCard(
                         .weight(1f)
                         .testTag("add_helper_money_${profile.id}")
                 ) {
-                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(
+                        imageVector = if (selectedPaymentMethod == PaymentMethod.CASH) Icons.Default.Payments else Icons.Default.AccountBalanceWallet,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Añadir", fontSize = 13.sp)
                 }

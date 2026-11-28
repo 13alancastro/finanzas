@@ -193,6 +193,11 @@ fun HistoryDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    Text(
+                                        text = "   Efectivo: ${currencyFormat.format(record.myCollectedCash)} · Wallet: ${currencyFormat.format(record.myCollectedWallet)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
 
                                     // 2. Productos disponibles vendidos
                                     val productsDetail = if (record.productsSoldSummary.isNotBlank() && record.productsSoldSummary != "Ninguno") {
@@ -212,6 +217,11 @@ fun HistoryDialog(
                                         text = "• Dinero recaudado por ayudantes: ${currencyFormat.format(record.helpersCollectedAmount)}$helpersDetail",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "   Efectivo: ${currencyFormat.format(record.helpersCollectedCash)} · Wallet: ${currencyFormat.format(record.helpersCollectedWallet)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
                                     // 4. Clientes que rechazaron

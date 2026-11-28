@@ -74,6 +74,7 @@ import com.example.data.model.ClientRecord
 import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperProfile
+import com.example.data.model.PaymentMethod
 import com.example.data.model.ProductItem
 import com.example.data.model.WorkCycle
 import java.io.File
@@ -96,7 +97,11 @@ fun DailyCalendarDialog(
         dateTitle: String,
         dateOnly: String,
         myCollected: Double,
+        myCollectedCash: Double,
+        myCollectedWallet: Double,
         helpersCollected: Double,
+        helpersCollectedCash: Double,
+        helpersCollectedWallet: Double,
         helpersSummary: String,
         liquidatedAmount: Double,
         liquidatedSummary: String,
@@ -228,11 +233,43 @@ fun DailyCalendarDialog(
         }
     }
 
+    val dayMyCollectedCash = remember(selectedDayRecords, selectedDayClients) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.myCollectedCash }
+        } else {
+            selectedDayClients.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountPaid }
+        }
+    }
+
+    val dayMyCollectedWallet = remember(selectedDayRecords, selectedDayClients) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.myCollectedWallet }
+        } else {
+            selectedDayClients.filter { it.paymentMethod == PaymentMethod.WALLET }.sumOf { it.amountPaid }
+        }
+    }
+
     val dayHelpersCollected = remember(selectedDayRecords, helperProfiles, isSelectedDayToday) {
         if (selectedDayRecords.isNotEmpty()) {
             selectedDayRecords.sumOf { it.helpersCollectedAmount }
         } else if (isSelectedDayToday) {
             helperProfiles.sumOf { it.totalReceived }
+        } else 0.0
+    }
+
+    val dayHelpersCollectedCash = remember(selectedDayRecords, helperProfiles, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.helpersCollectedCash }
+        } else if (isSelectedDayToday) {
+            helperProfiles.sumOf { it.cashReceived }
+        } else 0.0
+    }
+
+    val dayHelpersCollectedWallet = remember(selectedDayRecords, helperProfiles, isSelectedDayToday) {
+        if (selectedDayRecords.isNotEmpty()) {
+            selectedDayRecords.sumOf { it.helpersCollectedWallet }
+        } else if (isSelectedDayToday) {
+            helperProfiles.sumOf { it.walletReceived }
         } else 0.0
     }
 
@@ -583,7 +620,11 @@ fun DailyCalendarDialog(
                                 selectedDateDisplay,
                                 selectedTargetDayStr,
                                 dayMyCollected,
+                                dayMyCollectedCash,
+                                dayMyCollectedWallet,
                                 dayHelpersCollected,
+                                dayHelpersCollectedCash,
+                                dayHelpersCollectedWallet,
                                 dayHelpersSummary,
                                 dayLiquidatedAmount,
                                 dayLiquidatedSummary,
@@ -668,6 +709,12 @@ fun DailyCalendarDialog(
                                 amount = currencyFormat.format(dayMyCollected),
                                 description = "${selectedDayClients.size} clientes atendidos"
                             )
+                            Text(
+                                text = "Efectivo: ${currencyFormat.format(dayMyCollectedCash)} · Wallet: ${currencyFormat.format(dayMyCollectedWallet)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 34.dp, top = 2.dp)
+                            )
 
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -678,6 +725,12 @@ fun DailyCalendarDialog(
                                 title = "Dinero que me dio cada ayudante",
                                 amount = currencyFormat.format(dayHelpersCollected),
                                 description = if (dayHelpersSummary.isNotBlank()) dayHelpersSummary else "Sin entregas de ayudantes"
+                            )
+                            Text(
+                                text = "Efectivo: ${currencyFormat.format(dayHelpersCollectedCash)} · Wallet: ${currencyFormat.format(dayHelpersCollectedWallet)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 34.dp, top = 2.dp)
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))

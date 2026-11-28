@@ -17,4 +17,7 @@ interface DailyCollectionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: DailyCollectionRecord): Long
+
+    @Query("DELETE FROM daily_collection_records WHERE userAccountId = :accountId")
+    suspend fun deleteAllForAccount(accountId: Long)
 }

@@ -17,6 +17,12 @@ interface CashLiquidationDao {
     @Query("SELECT COALESCE(SUM(amount), 0.0) FROM cash_liquidations WHERE cycleId = :cycleId")
     suspend fun getTotalDeliveredForCycle(cycleId: Long): Double
 
+    @Query("SELECT COALESCE(SUM(helpersAmount), 0.0) FROM cash_liquidations WHERE cycleId = :cycleId")
+    suspend fun getTotalHelpersDeliveredForCycle(cycleId: Long): Double
+
     @Insert
     suspend fun insert(record: CashLiquidationRecord): Long
+
+    @Query("DELETE FROM cash_liquidations WHERE userAccountId = :accountId")
+    suspend fun deleteAllForAccount(accountId: Long)
 }

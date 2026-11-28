@@ -10,5 +10,7 @@ data class HelperProfile(
     val userAccountId: Long,
     val name: String,
     val totalReceived: Double = 0.0,
+    val cashReceived: Double = 0.0,
+    val walletReceived: Double = 0.0,
     val createdAt: Long = System.currentTimeMillis()
 )
