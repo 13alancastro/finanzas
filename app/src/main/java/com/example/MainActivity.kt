@@ -520,6 +520,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     totalCollected = totalCollected,
                     totalCollectedCash = totalCollectedCash,
                     totalCollectedWallet = totalCollectedWallet,
+                    monedaMyTotal = monedaMyTotal,
+                    monedaHelpersTotal = monedaHelpersTotal,
                     totalPending = totalPending,
                     totalClients = totalClientsCount,
                     completeDeliveries = completeDeliveries,
@@ -531,6 +533,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     onFinishDayClick = { showFinishRouteConfirm = true },
                     onHelpersClick = { viewModel.openHelpersDialog() },
                     onMonedaClick = { showMonedaTotales = true },
+                    onRecaudoTotalClick = { showTotalsSummary = true },
                     onCalendarClick = { viewModel.openCalendarDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
@@ -844,6 +847,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         TotalsSummaryDialog(
             myCollectedCash = totalCollectedCash,
             myCollectedWallet = totalCollectedWallet,
+            monedaMyTotal = monedaMyTotal,
+            monedaHelpersTotal = monedaHelpersTotal,
             helperProfiles = helperProfiles,
             onDismiss = { showTotalsSummary = false }
         )

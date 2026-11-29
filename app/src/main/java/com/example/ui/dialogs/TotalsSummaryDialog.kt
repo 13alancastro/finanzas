@@ -54,15 +54,19 @@ fun TotalsSummaryDialog(
     myCollectedCash: Double,
     myCollectedWallet: Double,
     helperProfiles: List<HelperProfile>,
+    monedaMyTotal: Long = 0L,
+    monedaHelpersTotal: Long = 0L,
     onDismiss: () -> Unit
 ) {
     val currency = remember { NumberFormat.getCurrencyInstance(Locale.US) }
+    fun fmtMoneda(v: Long) = String.format(Locale.US, "%,d", v).replace(',', '.')
 
     val myTotal = myCollectedCash + myCollectedWallet
     val helpersCash = remember(helperProfiles) { helperProfiles.sumOf { it.cashReceived } }
     val helpersWallet = remember(helperProfiles) { helperProfiles.sumOf { it.walletReceived } }
     val helpersTotal = helpersCash + helpersWallet
-    val grandTotal = myTotal + helpersTotal
+    val monedaTotal = monedaMyTotal + monedaHelpersTotal
+    val grandTotal = myTotal + helpersTotal + monedaTotal.toDouble()
     val hasHelpers = helperProfiles.isNotEmpty()
 
     Dialog(
@@ -170,6 +174,13 @@ fun TotalsSummaryDialog(
                                 container = Color(0xFFE1F5FE),
                                 icon = Icons.Default.AccountBalanceWallet
                             )
+                            AmountChip(
+                                label = "Moneda",
+                                amount = fmtMoneda(monedaTotal),
+                                color = Color(0xFFE65100),
+                                container = Color(0xFFFFF3E0),
+                                icon = Icons.Default.Payments
+                            )
                         }
                     }
                 }
@@ -206,6 +217,11 @@ fun TotalsSummaryDialog(
                             value = currency.format(myCollectedWallet),
                             color = Color(0xFF0277BD)
                         )
+                        SummaryRow(
+                            label = "Moneda",
+                            value = fmtMoneda(monedaMyTotal),
+                            color = Color(0xFFE65100)
+                        )
                     }
                 }
 
@@ -240,6 +256,11 @@ fun TotalsSummaryDialog(
                                 label = "Wallet",
                                 value = currency.format(helpersWallet),
                                 color = Color(0xFF0277BD)
+                            )
+                            SummaryRow(
+                                label = "Moneda",
+                                value = fmtMoneda(monedaHelpersTotal),
+                                color = Color(0xFFE65100)
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
