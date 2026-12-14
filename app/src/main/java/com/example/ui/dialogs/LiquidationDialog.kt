@@ -72,9 +72,11 @@ fun LiquidationDialog(
     clients: List<ClientRecord>,
     liquidationRecords: List<CashLiquidationRecord>,
     helperProfiles: List<HelperProfile>,
+    monedaMyTotal: Long = 0L,
+    monedaHelpersTotal: Long = 0L,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onConfirmLiquidation: (type: String, amount: Double, notes: String, includeHelpers: Boolean, moneda: Long) -> Unit,
+    onConfirmLiquidation: (type: String, amount: Double, notes: String, includeHelpers: Boolean, moneda: Long, incluirMonedaAyudantes: Boolean) -> Unit,
     onClearError: () -> Unit,
     onExportPdf: () -> Unit,
     onExportCsv: () -> Unit
@@ -86,6 +88,7 @@ fun LiquidationDialog(
     var partialAmountText by remember { mutableStateOf("") }
     var efectivoText by remember { mutableStateOf("") }
     var monedaText by remember { mutableStateOf("") }
+    var incluirMonedaAyudantes by remember { mutableStateOf(false) }
     var showHelpersPrompt by remember { mutableStateOf(false) }
 
     val totalAmount = remember(clients) { clients.sumOf { it.amountPaid } }
@@ -104,6 +107,9 @@ fun LiquidationDialog(
     val hasHelpersMoney = helpersRemaining > 0.005
     val partialAmount = partialAmountText.replace(',', '.').toDoubleOrNull()
     val monedaEntregada = monedaText.replace(',', '.').toDoubleOrNull()?.toLong() ?: 0L
+    val totalMonedaAcumulada = monedaMyTotal + monedaHelpersTotal
+    val monedaDisponible = monedaMyTotal + if (incluirMonedaAyudantes) monedaHelpersTotal else 0L
+    fun fmtMoneda(v: Long) = String.format(Locale.US, "%,d", v).replace(',', '.')
     val validPartialAmount = partialAmount != null && partialAmount > 0.0 && partialAmount <= amountToDeliver + 0.005
     val totalClients = clients.size
     val completeCount = remember(clients) { clients.count { it.deliveryStatus == DeliveryStatus.COMPLETED } }
@@ -304,18 +310,24 @@ fun LiquidationDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Opciones para registrar la entrega: Efectivo y Moneda
+                // Opciones para entregar dinero y LIQUIDAR MONEDAS
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    color = Color(0xFFFFF3E0),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            "¿Cómo vas a entregar este dinero?",
+                            "Entrega de dinero y monedas",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = Color(0xFFE65100)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "Moneda acumulada · Tuya: ${fmtMoneda(monedaMyTotal)} · Ayudantes: ${fmtMoneda(monedaHelpersTotal)} · Total: ${fmtMoneda(totalMonedaAcumulada)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFE65100)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
@@ -334,12 +346,38 @@ fun LiquidationDialog(
                             OutlinedTextField(
                                 value = monedaText,
                                 onValueChange = { monedaText = it },
-                                label = { Text("Moneda", fontSize = 11.sp) },
+                                label = { Text("Moneda a entregar", fontSize = 11.sp) },
                                 placeholder = { Text("0") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f).testTag("liquidation_moneda_input")
                             )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilterChip(
+                            selected = incluirMonedaAyudantes,
+                            onClick = { incluirMonedaAyudantes = !incluirMonedaAyudantes },
+                            label = { Text("Incluir moneda de ayudantes", fontSize = 11.sp) },
+                            leadingIcon = {
+                                if (incluirMonedaAyudantes) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                                }
+                            },
+                            modifier = Modifier.testTag("liquidation_incluir_moneda_ayudantes")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                incluirMonedaAyudantes = true
+                                monedaText = totalMonedaAcumulada.toString()
+                            },
+                            enabled = totalMonedaAcumulada > 0L,
+                            modifier = Modifier.fillMaxWidth().testTag("liquidation_all_moneda_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Liquidar toda la moneda (${fmtMoneda(totalMonedaAcumulada)})", fontSize = 12.sp)
                         }
                     }
                 }
@@ -644,7 +682,7 @@ fun LiquidationDialog(
                                 showHelpersPrompt = true
                             } else {
                                 val amount = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                                onConfirmLiquidation(selectedType, amount, notes, false, monedaEntregada)
+                                onConfirmLiquidation(selectedType, amount, notes, false, monedaEntregada, incluirMonedaAyudantes)
                             }
                         },
                         modifier = Modifier
@@ -693,7 +731,7 @@ fun LiquidationDialog(
                     onClick = {
                         showHelpersPrompt = false
                         val base = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                        onConfirmLiquidation(selectedType, base, notes, true, monedaEntregada)
+                        onConfirmLiquidation(selectedType, base, notes, true, monedaEntregada, incluirMonedaAyudantes)
                     }
                 ) {
                     Text("Sí, sumar")
@@ -704,7 +742,7 @@ fun LiquidationDialog(
                     onClick = {
                         showHelpersPrompt = false
                         val base = if (selectedType == "TOTAL") amountToDeliver else partialAmount ?: 0.0
-                        onConfirmLiquidation(selectedType, base, notes, false, monedaEntregada)
+                        onConfirmLiquidation(selectedType, base, notes, false, monedaEntregada, incluirMonedaAyudantes)
                     }
                 ) {
                     Text("No, solo mi dinero")

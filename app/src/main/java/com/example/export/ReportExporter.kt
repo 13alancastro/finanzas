@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import com.example.data.model.ClientRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.PaymentMethod
+import com.example.data.model.ReturnRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import java.io.File
@@ -28,7 +29,8 @@ object ReportExporter {
         context: Context,
         cycle: WorkCycle,
         clients: List<ClientRecord>,
-        account: UserAccount?
+        account: UserAccount?,
+        returns: List<ReturnRecord> = emptyList()
     ): File {
         val reportsDir = File(context.cacheDir, "reports")
         if (!reportsDir.exists()) reportsDir.mkdirs()
@@ -104,6 +106,7 @@ object ReportExporter {
         textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         textPaint.color = Color.parseColor("#333333")
         canvas.drawText("Clientes: ${clients.size}   |   Completos: $completeDeliveries   |   Con Rechazos: $rejections", 36f, 190f, textPaint)
+        canvas.drawText("Devoluciones registradas: ${returns.size} (consultar en el reporte de devoluciones)", 36f, 205f, textPaint)
 
         // Table Header
         var currentY = 228f
@@ -195,7 +198,8 @@ object ReportExporter {
         context: Context,
         cycle: WorkCycle,
         clients: List<ClientRecord>,
-        account: UserAccount?
+        account: UserAccount?,
+        returns: List<ReturnRecord> = emptyList()
     ): File {
         val reportsDir = File(context.cacheDir, "reports")
         if (!reportsDir.exists()) reportsDir.mkdirs()
@@ -234,6 +238,14 @@ object ReportExporter {
             sb.append("${index + 1};\"$sanitizedName\";\"${client.paymentMethod.label}\";${client.amountPaid};${client.pendingBalance};\"$alarmStr\";\"${client.phone}\";\"${client.address}\";\"$status\";\"$sanitizedRejected\";\"$gift\";\"$sanitizedNotes\"\n")
         }
 
+        sb.append("\nDEVOLUCIONES (${returns.size})\n")
+        sb.append("Producto;Cantidad;Unidad;Fecha;Foto;Notas\n")
+        returns.forEach { r ->
+            val p = r.product.replace("\"", "\"\"")
+            val n = r.notes.replace("\"", "\"\"")
+            sb.append("\"$p\";${r.quantity};${r.unitLabel};\"${dateFormat.format(Date(r.timestamp))}\";${if (r.photoFileName != null) "Sí" else "No"};\"$n\"\n")
+        }
+
         FileOutputStream(csvFile).use { out ->
             out.write(sb.toString().toByteArray(Charsets.UTF_8))
         }
@@ -258,6 +270,7 @@ object ReportExporter {
         productsSoldAmount: Double,
         productsSoldSummary: String,
         clients: List<ClientRecord>,
+        returns: List<ReturnRecord> = emptyList(),
         account: UserAccount?
     ): File {
         val reportsDir = File(context.cacheDir, "reports")
@@ -468,6 +481,50 @@ object ReportExporter {
 
         canvas.drawText("Coca-cola Gestión Diaria • Reporte generado automáticamente", 24f, pageHeight - 12f, textPaint)
 
+        // Devoluciones en una página separada (se consultan por separado)
+        if (returns.isNotEmpty()) {
+            document.finishPage(page)
+            pageNumber++
+            pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+            page = document.startPage(pageInfo)
+            canvas = page.canvas
+
+            paint.color = Color.parseColor("#C62828")
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 60f, paint)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 15f
+            textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            canvas.drawText("DEVOLUCIONES - $dateTitle", 24f, 26f, textPaint)
+            textPaint.textSize = 10f
+            canvas.drawText("Producto devuelto, cantidad y unidad (cajas o unidades)", 24f, 46f, textPaint)
+
+            var ry = 84f
+            textPaint.color = Color.parseColor("#C62828")
+            textPaint.textSize = 10f
+            canvas.drawText("PRODUCTO", 28f, ry, textPaint)
+            canvas.drawText("CANT.", 250f, ry, textPaint)
+            canvas.drawText("UNIDAD", 310f, ry, textPaint)
+            canvas.drawText("FECHA", 375f, ry, textPaint)
+            canvas.drawText("FOTO", 510f, ry, textPaint)
+            ry += 10f
+            canvas.drawLine(24f, ry, pageWidth - 24f, ry, paint)
+            ry += 16f
+
+            textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            returns.take(35).forEach { r ->
+                if (ry > pageHeight - 40f) return@forEach
+                textPaint.color = Color.parseColor("#212121")
+                textPaint.textSize = 9f
+                val prod = if (r.product.length > 28) r.product.take(26) + ".." else r.product
+                canvas.drawText(prod, 28f, ry, textPaint)
+                canvas.drawText(r.quantity.toString(), 250f, ry, textPaint)
+                canvas.drawText(r.unitLabel, 310f, ry, textPaint)
+                canvas.drawText(SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(r.timestamp)), 375f, ry, textPaint)
+                canvas.drawText(if (r.photoFileName != null) "Sí" else "-", 510f, ry, textPaint)
+                ry += 18f
+            }
+        }
+
         document.finishPage(page)
 
         FileOutputStream(pdfFile).use { out ->
@@ -476,6 +533,79 @@ object ReportExporter {
         document.close()
 
         return pdfFile
+    }
+
+    /** Reporte exclusivo de devoluciones (PDF). */
+    fun exportReturnsPdf(context: Context, returns: List<ReturnRecord>, account: UserAccount?): File {
+        val reportsDir = File(context.cacheDir, "reports").apply { if (!exists()) mkdirs() }
+        val file = File(reportsDir, "Cocacola_Devoluciones_${System.currentTimeMillis()}.pdf")
+
+        val document = PdfDocument()
+        val width = 595
+        val height = 842
+        val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, 1).create())
+        val canvas = page.canvas
+        val paint = Paint()
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        paint.color = Color.parseColor("#C62828")
+        canvas.drawRect(0f, 0f, width.toFloat(), 90f, paint)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 18f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText("COCA-COLA - DEVOLUCIONES", 24f, 40f, textPaint)
+        textPaint.textSize = 11f
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        canvas.drawText("Negocio: ${account?.businessName ?: "Mi Negocio"} | Usuario: ${account?.username ?: "Operador"}", 24f, 62f, textPaint)
+        canvas.drawText("Emitido: ${dateFormat.format(Date())} | Registros: ${returns.size}", 24f, 80f, textPaint)
+
+        var y = 120f
+        textPaint.color = Color.parseColor("#C62828")
+        textPaint.textSize = 10f
+        canvas.drawText("PRODUCTO", 28f, y, textPaint)
+        canvas.drawText("CANTIDAD", 290f, y, textPaint)
+        canvas.drawText("UNIDAD", 380f, y, textPaint)
+        canvas.drawText("FECHA", 455f, y, textPaint)
+        y += 8f
+        canvas.drawLine(24f, y, width - 24f, y, paint)
+        y += 18f
+
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        textPaint.color = Color.parseColor("#212121")
+        returns.take(35).forEach { r ->
+            if (y > height - 40f) return@forEach
+            val prod = if (r.product.length > 32) r.product.take(30) + ".." else r.product
+            canvas.drawText(prod, 28f, y, textPaint)
+            canvas.drawText(r.quantity.toString(), 290f, y, textPaint)
+            canvas.drawText(r.unitLabel, 380f, y, textPaint)
+            canvas.drawText(SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(r.timestamp)), 455f, y, textPaint)
+            if (r.photoFileName != null) canvas.drawText("(foto)", 28f, y + 11f, textPaint)
+            y += if (r.photoFileName != null) 28f else 18f
+        }
+
+        document.finishPage(page)
+        FileOutputStream(file).use { out -> document.writeTo(out) }
+        document.close()
+        return file
+    }
+
+    /** Reporte exclusivo de devoluciones (CSV). */
+    fun exportReturnsCsv(context: Context, returns: List<ReturnRecord>, account: UserAccount?): File {
+        val reportsDir = File(context.cacheDir, "reports").apply { if (!exists()) mkdirs() }
+        val file = File(reportsDir, "Cocacola_Devoluciones_${System.currentTimeMillis()}.csv")
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.append("REPORTE DE DEVOLUCIONES COCA-COLA\n")
+        sb.append("Negocio:;\"${account?.businessName ?: "Mi Negocio"}\"\n")
+        sb.append("Usuario:;\"${account?.username ?: "Operador"}\"\n")
+        sb.append("Emitido:;\"${dateFormat.format(Date())}\"\n")
+        sb.append("Total Devoluciones:;${returns.size}\n\n")
+        sb.append("Producto;Cantidad;Unidad;Fecha;Foto;Notas\n")
+        returns.forEach { r ->
+            sb.append("\"${r.product.replace("\"", "\"\"")}\";${r.quantity};${r.unitLabel};\"${dateFormat.format(Date(r.timestamp))}\";\"${if (r.photoFileName != null) "Sí" else "No"}\";\"${r.notes.replace("\"", "\"\"")}\"\n")
+        }
+        FileOutputStream(file).use { it.write(sb.toString().toByteArray(Charsets.UTF_8)) }
+        return file
     }
 
     fun shareFile(context: Context, file: File, mimeType: String, title: String) {

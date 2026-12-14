@@ -13,12 +13,14 @@ import com.example.data.dao.CycleDao
 import com.example.data.dao.DailyCollectionDao
 import com.example.data.dao.HelperDao
 import com.example.data.dao.ProductDao
+import com.example.data.dao.ReturnDao
 import com.example.data.model.CashLiquidationRecord
 import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.ClientRecord
 import com.example.data.model.HelperContribution
 import com.example.data.model.HelperProfile
 import com.example.data.model.ProductItem
+import com.example.data.model.ReturnRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import java.io.File
@@ -32,9 +34,10 @@ import java.io.File
         CashLiquidationRecord::class,
         HelperProfile::class,
         HelperContribution::class,
-        DailyCollectionRecord::class
+        DailyCollectionRecord::class,
+        ReturnRecord::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -45,6 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cashLiquidationDao(): CashLiquidationDao
     abstract fun helperDao(): HelperDao
     abstract fun dailyCollectionDao(): DailyCollectionDao
+    abstract fun returnDao(): ReturnDao
 
     companion object {
         const val DATABASE_NAME = "misaldo_database.db"
@@ -165,6 +169,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `return_records` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userAccountId` INTEGER NOT NULL,
+                        `cycleId` INTEGER NOT NULL DEFAULT 0,
+                        `product` TEXT NOT NULL,
+                        `quantity` INTEGER NOT NULL,
+                        `unit` TEXT NOT NULL DEFAULT 'UNIDADES',
+                        `photoFileName` TEXT,
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `timestamp` INTEGER NOT NULL
+                    )""".trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -178,6 +200,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_6_7)
                     .addMigrations(MIGRATION_7_8)
                     .addMigrations(MIGRATION_8_9)
+                    .addMigrations(MIGRATION_9_10)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onDestructiveMigration(db: SupportSQLiteDatabase) {

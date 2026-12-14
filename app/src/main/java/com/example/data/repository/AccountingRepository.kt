@@ -8,6 +8,7 @@ import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperContribution
 import com.example.data.model.HelperProfile
 import com.example.data.model.PaymentMethod
+import com.example.data.model.ReturnRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import kotlinx.coroutines.Dispatchers
@@ -27,9 +28,30 @@ class AccountingRepository(private val database: AppDatabase) {
     private val cashLiquidationDao = database.cashLiquidationDao()
     private val helperDao = database.helperDao()
     private val dailyCollectionDao = database.dailyCollectionDao()
+    private val returnDao = database.returnDao()
 
     val allAccounts: Flow<List<UserAccount>> = accountDao.getAllAccounts()
     val activeAccount: Flow<UserAccount?> = accountDao.getActiveAccountFlow()
+
+    fun getReturnsFlow(accountId: Long): Flow<List<ReturnRecord>> = returnDao.getForAccountFlow(accountId)
+
+    suspend fun getReturns(accountId: Long): List<ReturnRecord> = withContext(Dispatchers.IO) {
+        returnDao.getForAccount(accountId)
+    }
+
+    suspend fun getReturnsForCycle(cycleId: Long): List<ReturnRecord> = withContext(Dispatchers.IO) {
+        returnDao.getForCycle(cycleId)
+    }
+
+    suspend fun addReturn(record: ReturnRecord): Long = withContext(Dispatchers.IO) {
+        require(record.product.isNotBlank()) { "Escribe el producto devuelto" }
+        require(record.quantity > 0) { "La cantidad debe ser mayor que cero" }
+        returnDao.insert(record)
+    }
+
+    suspend fun deleteReturn(id: Long) = withContext(Dispatchers.IO) {
+        returnDao.delete(id)
+    }
 
     fun getActiveCycleFlow(accountId: Long): Flow<WorkCycle?> {
         return cycleDao.getActiveCycleFlow(accountId)

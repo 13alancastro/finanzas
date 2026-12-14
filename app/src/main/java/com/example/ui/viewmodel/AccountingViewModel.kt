@@ -15,12 +15,14 @@ import com.example.data.model.DailyCollectionRecord
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.HelperProfile
 import com.example.data.model.PaymentMethod
+import com.example.data.model.ReturnRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
 import com.example.data.repository.AccountingRepository
 import com.example.export.ReportExporter
 import com.example.reminder.PaymentReminderScheduler
 import com.example.ui.theme.ThemeMode
+import com.example.util.MonedaUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,6 +111,11 @@ class AccountingViewModel(
     val dailyCollections: StateFlow<List<DailyCollectionRecord>> = activeAccount
         .flatMapLatest { account ->
             if (account != null) repository.getDailyCollectionsFlow(account.id) else flowOf(emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val returns: StateFlow<List<ReturnRecord>> = activeAccount
+        .flatMapLatest { account ->
+            if (account != null) repository.getReturnsFlow(account.id) else flowOf(emptyList())
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val availableProducts: StateFlow<List<com.example.data.model.ProductItem>> = activeAccount
@@ -250,6 +257,12 @@ class AccountingViewModel(
     private val _isProductsDialogOpen = MutableStateFlow(false)
     val isProductsDialogOpen = _isProductsDialogOpen.asStateFlow()
 
+    private val _isReturnDialogOpen = MutableStateFlow(false)
+    val isReturnDialogOpen = _isReturnDialogOpen.asStateFlow()
+
+    private val _isReturnsHistoryOpen = MutableStateFlow(false)
+    val isReturnsHistoryOpen = _isReturnsHistoryOpen.asStateFlow()
+
     private val _lastLiquidatedCycle = MutableStateFlow<WorkCycle?>(null)
     val lastLiquidatedCycle = _lastLiquidatedCycle.asStateFlow()
 
@@ -363,14 +376,38 @@ class AccountingViewModel(
         registrarMoneda(sourceDescription, amount, null, fromHelpers)
     }
 
+    /** Descuenta la moneda que se entrega en una liquidación. */
+    fun liquidarMoneda(moneda: Long, incluirAyudantes: Boolean) {
+        if (moneda <= 0L) return
+        val (nuevoMio, nuevoAyud) = MonedaUtils.descontarMoneda(
+            _monedaMyTotal.value,
+            _monedaHelpersTotal.value,
+            moneda,
+            incluirAyudantes
+        )
+        _monedaMyTotal.value = nuevoMio
+        _monedaHelpersTotal.value = nuevoAyud
+        prefs.edit()
+            .putLong(KEY_MONEDA_MY, nuevoMio)
+            .putLong(KEY_MONEDA_HELPERS, nuevoAyud)
+            .apply()
+    }
+
+    /** Pone la moneda en cero al cerrar el ciclo o terminar la ruta. */
+    fun reiniciarMoneda() {
+        _monedaMyTotal.value = 0L
+        _monedaHelpersTotal.value = 0L
+        prefs.edit()
+            .putLong(KEY_MONEDA_MY, 0L)
+            .putLong(KEY_MONEDA_HELPERS, 0L)
+            .apply()
+    }
+
     /**
      * Extrae la parte fraccionaria de un cobro (los valores despues del punto).
      * Ejemplo: 100.500 -> 500 unidades de moneda (3 decimales).
      */
-    private fun extraerMoneda(amount: Double): Long {
-        val fraccion = amount - kotlin.math.floor(amount)
-        return kotlin.math.round(fraccion * 1000.0).toLong()
-    }
+    private fun extraerMoneda(amount: Double): Long = MonedaUtils.extraerMoneda(amount)
 
     fun clearCashCollectionEvent() {
         _cashCollectionEvent.value = null
@@ -388,6 +425,8 @@ class AccountingViewModel(
                 val formattedTotal = java.text.NumberFormat.getCurrencyInstance(Locale.US)
                     .format(record.totalCollected)
                 _dailyCollectionMessage.value = "Ruta terminada con éxito: $formattedTotal recaudados. ¡Que tengas un buen día, nos vemos mañana!"
+                // La moneda no debe aparecer en la siguiente jornada
+                reiniciarMoneda()
                 onSuccess?.invoke(record)
             } catch (error: Exception) {
                 _dailyCollectionMessage.value = error.message ?: "No se pudo terminar la ruta."
@@ -513,6 +552,68 @@ class AccountingViewModel(
 
     fun closeProductsDialog() {
         _isProductsDialogOpen.value = false
+    }
+
+    fun openReturnDialog() { _isReturnDialogOpen.value = true }
+    fun closeReturnDialog() { _isReturnDialogOpen.value = false }
+    fun openReturnsHistory() { _isReturnsHistoryOpen.value = true }
+    fun closeReturnsHistory() { _isReturnsHistoryOpen.value = false }
+
+    fun quitarMonedas(cantidad: Long, incluirAyudantes: Boolean) {
+        liquidarMoneda(cantidad, incluirAyudantes)
+    }
+
+    fun saveReturn(
+        context: Context,
+        product: String,
+        quantity: Int,
+        unit: String,
+        bitmap: Bitmap?,
+        notes: String
+    ) {
+        val account = activeAccount.value ?: return
+        val cycleId = activeCycle.value?.id ?: 0L
+        viewModelScope.launch {
+            try {
+                val photoName = bitmap?.let { saveGiftPhoto(context, it) }
+                repository.addReturn(
+                    ReturnRecord(
+                        userAccountId = account.id,
+                        cycleId = cycleId,
+                        product = product.trim(),
+                        quantity = quantity,
+                        unit = unit,
+                        photoFileName = photoName,
+                        notes = notes.trim()
+                    )
+                )
+                closeReturnDialog()
+            } catch (error: IllegalArgumentException) {
+                // Validación del formulario; el diálogo se encarga de mostrarla
+            }
+        }
+    }
+
+    fun deleteReturn(id: Long) {
+        viewModelScope.launch { repository.deleteReturn(id) }
+    }
+
+    fun exportReturnsPdf(context: Context) {
+        val account = activeAccount.value ?: return
+        viewModelScope.launch {
+            val records = withContext(Dispatchers.IO) { repository.getReturns(account.id) }
+            val file = withContext(Dispatchers.IO) { ReportExporter.exportReturnsPdf(context, records, account) }
+            ReportExporter.shareFile(context, file, "application/pdf", "Devoluciones Coca-cola")
+        }
+    }
+
+    fun exportReturnsCsv(context: Context) {
+        val account = activeAccount.value ?: return
+        viewModelScope.launch {
+            val records = withContext(Dispatchers.IO) { repository.getReturns(account.id) }
+            val file = withContext(Dispatchers.IO) { ReportExporter.exportReturnsCsv(context, records, account) }
+            ReportExporter.shareFile(context, file, "text/csv", "Devoluciones Coca-cola")
+        }
     }
 
     fun addProduct(name: String, price: Double) {
@@ -658,18 +759,31 @@ class AccountingViewModel(
         }
     }
 
-    fun confirmLiquidation(type: String, amount: Double, notes: String = "", includeHelpers: Boolean = false) {
+    fun confirmLiquidation(
+        type: String,
+        amount: Double,
+        notes: String = "",
+        includeHelpers: Boolean = false,
+        monedaALiquidar: Long = 0L,
+        incluirMonedaAyudantes: Boolean = false
+    ) {
         val cycle = activeCycle.value ?: return
         val account = activeAccount.value ?: return
         viewModelScope.launch {
             try {
                 val closedCycle = repository.recordLiquidation(cycle.id, account.id, type, amount, notes, includeHelpers)
                 if (closedCycle != null) {
+                    // Liquidación total: se cierra el ciclo y la moneda queda en cero
+                    reiniciarMoneda()
                     _lastLiquidatedCycle.value = closedCycle
                     _searchQuery.value = ""
                     _clientFilter.value = ClientFilter.ALL
                     _liquidationSuccessMessage.value = "Liquidación total registrada. El ciclo se cerró correctamente."
                 } else {
+                    // Liquidación parcial: solo se descuenta la moneda entregada
+                    if (monedaALiquidar > 0L) {
+                        liquidarMoneda(monedaALiquidar, incluirMonedaAyudantes)
+                    }
                     _liquidationSuccessMessage.value = "Liquidación parcial registrada. El ciclo sigue abierto."
                 }
                 closeLiquidationDialog()
@@ -728,7 +842,7 @@ class AccountingViewModel(
         val account = activeAccount.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                ReportExporter.exportToPdf(context, cycle, clientsList, account)
+                ReportExporter.exportToPdf(context, cycle, clientsList, account, returns.value)
             }
             ReportExporter.shareFile(context, file, "application/pdf", "Reporte Misaldo PDF - ${cycle.title}")
         }
@@ -740,7 +854,7 @@ class AccountingViewModel(
         val account = activeAccount.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                ReportExporter.exportToCsv(context, cycle, clientsList, account)
+                ReportExporter.exportToCsv(context, cycle, clientsList, account, returns.value)
             }
             ReportExporter.shareFile(context, file, "text/csv", "Reporte Misaldo CSV - ${cycle.title}")
         }
@@ -750,8 +864,9 @@ class AccountingViewModel(
         viewModelScope.launch {
             val clientsList = withContext(Dispatchers.IO) { repository.getCycleClients(cycle.id) }
             val account = activeAccount.value
+            val cycleReturns = withContext(Dispatchers.IO) { repository.getReturnsForCycle(cycle.id) }
             val file = withContext(Dispatchers.IO) {
-                ReportExporter.exportToPdf(context, cycle, clientsList, account)
+                ReportExporter.exportToPdf(context, cycle, clientsList, account, cycleReturns)
             }
             ReportExporter.shareFile(context, file, "application/pdf", "Reporte Misaldo PDF - ${cycle.title}")
         }
@@ -761,8 +876,9 @@ class AccountingViewModel(
         viewModelScope.launch {
             val clientsList = withContext(Dispatchers.IO) { repository.getCycleClients(cycle.id) }
             val account = activeAccount.value
+            val cycleReturns = withContext(Dispatchers.IO) { repository.getReturnsForCycle(cycle.id) }
             val file = withContext(Dispatchers.IO) {
-                ReportExporter.exportToCsv(context, cycle, clientsList, account)
+                ReportExporter.exportToCsv(context, cycle, clientsList, account, cycleReturns)
             }
             ReportExporter.shareFile(context, file, "text/csv", "Reporte Misaldo CSV - ${cycle.title}")
         }
@@ -806,6 +922,7 @@ class AccountingViewModel(
                     productsSoldAmount = productsSoldAmount,
                     productsSoldSummary = productsSoldSummary,
                     clients = clients,
+                    returns = returns.value,
                     account = account
                 )
             }

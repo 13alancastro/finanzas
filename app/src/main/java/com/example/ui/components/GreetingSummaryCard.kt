@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoneyOff
@@ -93,6 +94,8 @@ fun GreetingSummaryCard(
     onHelpersClick: () -> Unit,
     onMonedaClick: () -> Unit,
     onRecaudoTotalClick: () -> Unit,
+    onReturnClick: () -> Unit,
+    onReturnsHistoryClick: () -> Unit,
     onCalendarClick: () -> Unit,
     onProductsClick: () -> Unit,
     onExportPdfClick: () -> Unit,
@@ -535,6 +538,32 @@ fun GreetingSummaryCard(
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(modifier = Modifier.width(5.dp))
                     Text("Calendario Diario", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onReturnClick,
+                    modifier = Modifier.weight(1f).height(44.dp).testTag("return_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.PostAdd, contentDescription = null, modifier = Modifier.size(17.dp), tint = Color(0xFFE65100))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Devolución", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFFE65100))
+                }
+                OutlinedButton(
+                    onClick = onReturnsHistoryClick,
+                    modifier = Modifier.weight(1f).height(44.dp).testTag("returns_history_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Ver devoluciones", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
 

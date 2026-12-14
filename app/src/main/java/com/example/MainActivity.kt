@@ -11,6 +11,7 @@ import android.os.Process
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -103,6 +104,8 @@ import com.example.ui.dialogs.AccountSwitchDialog
 import com.example.ui.dialogs.AddEditClientDialog
 import com.example.ui.dialogs.CashReceivedDialog
 import com.example.ui.dialogs.MonedaTotalesDialog
+import com.example.ui.dialogs.ReturnDialog
+import com.example.ui.dialogs.ReturnsHistoryDialog
 import com.example.ui.dialogs.DailyCalendarDialog
 import com.example.ui.dialogs.HistoryDialog
 import com.example.ui.dialogs.HelpersDialog
@@ -119,7 +122,7 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -201,6 +204,9 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val cashCollectionEvent by viewModel.cashCollectionEvent.collectAsState()
     val monedaMyTotal by viewModel.monedaMyTotal.collectAsState()
     val monedaHelpersTotal by viewModel.monedaHelpersTotal.collectAsState()
+    val isReturnDialogOpen by viewModel.isReturnDialogOpen.collectAsState()
+    val isReturnsHistoryOpen by viewModel.isReturnsHistoryOpen.collectAsState()
+    val returns by viewModel.returns.collectAsState()
     var showFinishRouteConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showRestTomorrowDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     var finishedRecordSummary by remember { androidx.compose.runtime.mutableStateOf<com.example.data.model.DailyCollectionRecord?>(null) }
@@ -534,6 +540,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     onHelpersClick = { viewModel.openHelpersDialog() },
                     onMonedaClick = { showMonedaTotales = true },
                     onRecaudoTotalClick = { showTotalsSummary = true },
+                    onReturnClick = { viewModel.openReturnDialog() },
+                    onReturnsHistoryClick = { viewModel.openReturnsHistory() },
                     onCalendarClick = { viewModel.openCalendarDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
@@ -796,16 +804,12 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             clients = rawCycleClients,
             liquidationRecords = cashLiquidations.filter { it.cycleId == activeCycle?.id },
             helperProfiles = helperProfiles,
+            monedaMyTotal = monedaMyTotal,
+            monedaHelpersTotal = monedaHelpersTotal,
             errorMessage = liquidationError,
             onDismiss = { viewModel.closeLiquidationDialog() },
-            onConfirmLiquidation = { type, amount, notes, includeHelpers, moneda ->
-                viewModel.confirmLiquidation(type, amount, notes, includeHelpers)
-                viewModel.registrarMoneda(
-                    sourceDescription = "Liquidación de $type",
-                    amount = amount,
-                    monedaManual = moneda.takeIf { it > 0L },
-                    fromHelpers = false
-                )
+            onConfirmLiquidation = { type, amount, notes, includeHelpers, moneda, incluirMonedaAyudantes ->
+                viewModel.confirmLiquidation(type, amount, notes, includeHelpers, moneda, incluirMonedaAyudantes)
             },
             onClearError = { viewModel.clearLiquidationError() },
             onExportPdf = {
@@ -1067,7 +1071,35 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         MonedaTotalesDialog(
             monedaMyTotal = monedaMyTotal,
             monedaHelpersTotal = monedaHelpersTotal,
+            onQuitarMoneda = { cantidad, incluirAyudantes ->
+                viewModel.quitarMonedas(cantidad, incluirAyudantes)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Se quitaron $cantidad de moneda")
+                }
+            },
             onDismiss = { showMonedaTotales = false }
+        )
+    }
+
+    if (isReturnDialogOpen) {
+        ReturnDialog(
+            onDismiss = { viewModel.closeReturnDialog() },
+            onSave = { product, quantity, unit, bitmap, notes ->
+                viewModel.saveReturn(context, product, quantity, unit, bitmap, notes)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Devolución de $product guardada en el historial")
+                }
+            }
+        )
+    }
+
+    if (isReturnsHistoryOpen) {
+        ReturnsHistoryDialog(
+            returns = returns,
+            onDismiss = { viewModel.closeReturnsHistory() },
+            onExportPdf = { viewModel.exportReturnsPdf(context) },
+            onExportCsv = { viewModel.exportReturnsCsv(context) },
+            onDelete = { id -> viewModel.deleteReturn(id) }
         )
     }
 }
