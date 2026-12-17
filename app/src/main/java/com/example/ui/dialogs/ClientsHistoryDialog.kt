@@ -16,9 +16,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -29,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,12 +61,15 @@ import java.util.Locale
 fun ClientsHistoryDialog(
     clients: List<ClientRecord>,
     onDismiss: () -> Unit,
-    onCharge: (ClientRecord, Double) -> Unit
+    onCharge: (ClientRecord, Double) -> Unit,
+    onEdit: (ClientRecord) -> Unit,
+    onDelete: (ClientRecord) -> Unit
 ) {
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<ClientRecord?>(null) }
     var amountText by remember { mutableStateOf("") }
+    var clientToDelete by remember { mutableStateOf<ClientRecord?>(null) }
 
     // Cada cliente aparece una sola vez (se agrupa por nombre + teléfono)
     val uniqueClients = remember(clients, query) {
@@ -157,6 +164,18 @@ fun ClientsHistoryDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    IconButton(
+                                        onClick = { onEdit(client) },
+                                        modifier = Modifier.testTag("edit_client_${client.id}")
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Editar cliente", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    IconButton(
+                                        onClick = { clientToDelete = client },
+                                        modifier = Modifier.testTag("delete_client_${client.id}")
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar cliente", tint = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
@@ -211,6 +230,34 @@ fun ClientsHistoryDialog(
                     Text("Cerrar")
                 }
             }
+        }
+
+        if (clientToDelete != null) {
+            AlertDialog(
+                onDismissRequest = { clientToDelete = null },
+                title = { Text("¿Eliminar a ${clientToDelete!!.name}?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "Se borrarán todos sus cobros guardados en el historial. Esta acción no se puede deshacer."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onDelete(clientToDelete!!)
+                            if (selected?.id == clientToDelete!!.id) selected = null
+                            clientToDelete = null
+                        }
+                    ) {
+                        Text("Eliminar")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { clientToDelete = null }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
         }
     }
 }

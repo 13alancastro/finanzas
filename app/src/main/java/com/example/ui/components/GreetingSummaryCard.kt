@@ -489,30 +489,74 @@ fun GreetingSummaryCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // ---------- 6. Acciones principales ----------
+            // ---------- 6. Acciones organizadas por categoría ----------
+            Text(
+                "CLIENTES Y COBROS",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 10.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onAddClientClick,
-                    modifier = Modifier.weight(1.3f).height(48.dp).testTag("add_client_button"),
+                    modifier = Modifier.weight(1.3f).height(46.dp).testTag("add_client_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Icon(Icons.Default.PostAdd, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Icon(Icons.Default.PostAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Agregar Cliente", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Agregar Cliente", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
+                OutlinedButton(
+                    onClick = onClientsHistoryClick,
+                    modifier = Modifier.weight(1f).height(46.dp).testTag("clients_history_button"),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Clientes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                "DINERO Y CIERRE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 10.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Button(
                     onClick = onLiquidateClick,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("liquidate_button"),
+                    modifier = Modifier.weight(1f).height(46.dp).testTag("liquidate_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                 ) {
-                    Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(19.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Liquidar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Liquidar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onHelpersClick,
+                    modifier = Modifier.weight(1f).height(46.dp).testTag("helpers_button"),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Ayudantes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
 
@@ -522,28 +566,37 @@ fun GreetingSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onHelpersClick,
-                    modifier = Modifier.weight(1f).height(44.dp).testTag("helpers_button"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Ayudantes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                }
                 Button(
                     onClick = onCalendarClick,
-                    modifier = Modifier.weight(1.3f).height(44.dp).testTag("calendar_button"),
+                    modifier = Modifier.weight(1f).height(44.dp).testTag("calendar_button"),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Calendario Diario", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("Calendario", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                OutlinedButton(
+                    onClick = onFinishDayClick,
+                    modifier = Modifier.weight(1f).height(44.dp).testTag("finish_day_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Terminar ruta", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                "DEVOLUCIONES",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFE65100),
+                fontSize = 10.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -567,30 +620,18 @@ fun GreetingSummaryCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Ver devoluciones", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                 }
-                OutlinedButton(
-                    onClick = onClientsHistoryClick,
-                    modifier = Modifier.weight(1f).height(44.dp).testTag("clients_history_button"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Clientes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedButton(
-                onClick = onFinishDayClick,
-                modifier = Modifier.fillMaxWidth().height(44.dp).testTag("finish_day_button"),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Terminar ruta", fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                "HERRAMIENTAS",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
 
             // ---------- 7. Herramientas ----------
             Row(

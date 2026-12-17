@@ -1111,6 +1111,16 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                 coroutineScope.launch {
                     snackbarHostState.showSnackbar("Cobro de ${currencyFormat.format(amount)} guardado para ${client.name}")
                 }
+            },
+            onEdit = { client ->
+                viewModel.closeClientsHistory()
+                viewModel.openEditClientDialog(client)
+            },
+            onDelete = { client ->
+                viewModel.deleteClientFromHistory(client.name, client.phone)
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Cliente '${client.name}' eliminado del historial")
+                }
             }
         )
     }

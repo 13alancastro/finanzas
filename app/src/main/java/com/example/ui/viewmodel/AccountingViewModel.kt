@@ -760,6 +760,13 @@ class AccountingViewModel(
         }
     }
 
+    fun deleteClientFromHistory(name: String, phone: String) {
+        val account = activeAccount.value ?: return
+        viewModelScope.launch {
+            repository.deleteClientHistory(account.id, name, phone)
+        }
+    }
+
     fun updateClientReminder(context: Context, client: ClientRecord, newReminderTime: Long?, newNote: String) {
         viewModelScope.launch {
             val updated = client.copy(

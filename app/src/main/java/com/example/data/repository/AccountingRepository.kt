@@ -216,6 +216,12 @@ class AccountingRepository(private val database: AppDatabase) {
         }
     }
 
+    suspend fun deleteClientHistory(accountId: Long, name: String, phone: String) {
+        withContext(Dispatchers.IO) {
+            clientDao.deleteClientHistory(accountId, name, phone)
+        }
+    }
+
     fun getCashLiquidationsFlow(accountId: Long) = cashLiquidationDao.getForAccountFlow(accountId)
 
     fun getHelperProfilesFlow(accountId: Long) = helperDao.getProfilesForAccountFlow(accountId)

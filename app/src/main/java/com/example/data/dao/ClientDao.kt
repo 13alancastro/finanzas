@@ -43,4 +43,7 @@ interface ClientDao {
 
     @Query("DELETE FROM clients WHERE userAccountId = :accountId")
     suspend fun deleteAllClientsForAccount(accountId: Long)
+
+    @Query("DELETE FROM clients WHERE userAccountId = :accountId AND name = :name AND phone = :phone")
+    suspend fun deleteClientHistory(accountId: Long, name: String, phone: String)
 }
