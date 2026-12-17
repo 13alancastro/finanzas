@@ -72,6 +72,7 @@ fun AccountSwitchDialog(
     onDismiss: () -> Unit,
     onSelectAccount: (Long) -> Unit,
     onCreateAccount: (username: String, businessName: String, pin: String) -> Unit,
+    onSetPin: (String) -> Unit,
     onDeleteAccount: (Long) -> Unit,
     onClearError: () -> Unit
 ) {
@@ -82,6 +83,7 @@ fun AccountSwitchDialog(
     var usernameError by remember { mutableStateOf(false) }
     var accountToDelete by remember { mutableStateOf<UserAccount?>(null) }
     val pinIsValid = newPin.isEmpty() || newPin.length == 4
+    var currentPinText by remember(activeAccount?.id) { mutableStateOf(activeAccount?.pin ?: "") }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -167,6 +169,49 @@ fun AccountSwitchDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF1B5E20)
                         )
+                    }
+                }
+
+                if (activeAccount != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                "Clave de ${activeAccount.username}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Déjala vacía para entrar sin clave. Si tiene clave, también puedes entrar con huella o rostro.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = currentPinText,
+                                    onValueChange = { currentPinText = it.filter { ch -> ch.isDigit() }.take(4) },
+                                    label = { Text("PIN de 4 dígitos") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("set_pin_input")
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        onSetPin(currentPinText)
+                                        onClearError()
+                                    },
+                                    enabled = currentPinText.isEmpty() || currentPinText.length == 4,
+                                    modifier = Modifier.testTag("set_pin_button")
+                                ) {
+                                    Text("Guardar")
+                                }
+                            }
+                        }
                     }
                 }
 

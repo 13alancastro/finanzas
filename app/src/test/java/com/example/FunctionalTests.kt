@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.model.ReturnRecord
+import com.example.util.ClientUtils
 import com.example.util.MonedaUtils
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -80,5 +81,32 @@ class FunctionalTests {
         assertEquals("Unidades", unidades.unitLabel)
         assertEquals(3, cajas.quantity)
         assertEquals(12, unidades.quantity)
+    }
+
+    @Test
+    fun `pin valido solo vacio o cuatro digitos`() {
+        org.junit.Assert.assertTrue(ClientUtils.validPin(""))
+        org.junit.Assert.assertTrue(ClientUtils.validPin("1234"))
+        org.junit.Assert.assertFalse(ClientUtils.validPin("123"))
+        org.junit.Assert.assertFalse(ClientUtils.validPin("12a4"))
+        org.junit.Assert.assertFalse(ClientUtils.validPin("12345"))
+    }
+
+    @Test
+    fun `clientes guardados se agrupan y se pueden buscar`() {
+        val older = com.example.data.model.ClientRecord(
+            id = 1, cycleId = 1, userAccountId = 1, name = "Juan", phone = "3001", amountPaid = 50.0, timestamp = 1000L
+        )
+        val newer = older.copy(id = 2, cycleId = 2, timestamp = 2000L, amountPaid = 80.0)
+        val other = older.copy(id = 3, name = "Maria", phone = "3002", timestamp = 3000L)
+
+        val clients = ClientUtils.uniqueClients(listOf(older, newer, other), "")
+        assertEquals(2, clients.size)
+        assertEquals("Maria", clients.first().name)
+        assertEquals(2L, clients[1].id)
+
+        val found = ClientUtils.uniqueClients(listOf(older, newer, other), "juan")
+        assertEquals(1, found.size)
+        assertEquals("Juan", found.first().name)
     }
 }

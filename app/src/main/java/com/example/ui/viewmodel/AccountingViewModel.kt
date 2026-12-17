@@ -275,6 +275,15 @@ class AccountingViewModel(
     private val _voiceDraftAmount = MutableStateFlow<Double?>(null)
     val voiceDraftAmount = _voiceDraftAmount.asStateFlow()
 
+    private val _voiceDraftPhone = MutableStateFlow<String?>(null)
+    val voiceDraftPhone = _voiceDraftPhone.asStateFlow()
+
+    private val _voiceDraftAddress = MutableStateFlow<String?>(null)
+    val voiceDraftAddress = _voiceDraftAddress.asStateFlow()
+
+    private val _isClientsHistoryOpen = MutableStateFlow(false)
+    val isClientsHistoryOpen = _isClientsHistoryOpen.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureDefaultAccount()
@@ -294,11 +303,19 @@ class AccountingViewModel(
         _clientFilter.value = filter
     }
 
-    fun openAddClientDialog(prefillNotes: String? = null, prefillName: String? = null, prefillAmount: Double? = null) {
+    fun openAddClientDialog(
+        prefillNotes: String? = null,
+        prefillName: String? = null,
+        prefillAmount: Double? = null,
+        prefillPhone: String? = null,
+        prefillAddress: String? = null
+    ) {
         _editingClient.value = null
         _voiceDraftText.value = prefillNotes
         _voiceDraftName.value = prefillName
         _voiceDraftAmount.value = prefillAmount
+        _voiceDraftPhone.value = prefillPhone
+        _voiceDraftAddress.value = prefillAddress
         _isAddEditClientOpen.value = true
     }
 
@@ -307,7 +324,32 @@ class AccountingViewModel(
         _voiceDraftText.value = null
         _voiceDraftName.value = null
         _voiceDraftAmount.value = null
+        _voiceDraftPhone.value = null
+        _voiceDraftAddress.value = null
         _isAddEditClientOpen.value = true
+    }
+
+    fun openClientsHistory() { _isClientsHistoryOpen.value = true }
+    fun closeClientsHistory() { _isClientsHistoryOpen.value = false }
+
+    /** Registra un cobro nuevo a un cliente ya guardado, en el ciclo actual. */
+    fun cobrarClienteGuardado(context: Context, client: ClientRecord, amount: Double) {
+        saveClient(
+            context = context,
+            name = client.name,
+            phone = client.phone,
+            address = client.address,
+            amountPaid = amount,
+            paymentMethod = PaymentMethod.CASH,
+            pendingBalance = 0.0,
+            reminderTimestamp = null,
+            reminderNote = "",
+            description = "Cobro a cliente guardado",
+            deliveryStatus = DeliveryStatus.COMPLETED,
+            rejectedProduct = "",
+            hasGift = false,
+            giftPhotoFileName = null
+        )
     }
 
     fun closeAddEditClientDialog() {
@@ -316,6 +358,8 @@ class AccountingViewModel(
         _voiceDraftText.value = null
         _voiceDraftName.value = null
         _voiceDraftAmount.value = null
+        _voiceDraftPhone.value = null
+        _voiceDraftAddress.value = null
     }
 
     fun openLiquidationDialog() {
@@ -809,6 +853,18 @@ class AccountingViewModel(
                 closeAccountSwitchDialog()
             } catch (error: IllegalArgumentException) {
                 _accountError.value = error.message ?: "No se pudo crear la cuenta"
+            }
+        }
+    }
+
+    fun setPin(pin: String) {
+        val account = activeAccount.value ?: return
+        viewModelScope.launch {
+            try {
+                repository.updateAccountPin(account.id, pin)
+                _accountError.value = null
+            } catch (error: IllegalArgumentException) {
+                _accountError.value = error.message ?: "No se pudo guardar la clave"
             }
         }
     }

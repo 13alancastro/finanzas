@@ -11,6 +11,7 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.ReturnRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.WorkCycle
+import com.example.util.ClientUtils
 import kotlinx.coroutines.Dispatchers
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,14 @@ class AccountingRepository(private val database: AppDatabase) {
     val activeAccount: Flow<UserAccount?> = accountDao.getActiveAccountFlow()
 
     fun getReturnsFlow(accountId: Long): Flow<List<ReturnRecord>> = returnDao.getForAccountFlow(accountId)
+
+    suspend fun updateAccountPin(accountId: Long, pin: String) {
+        require(ClientUtils.validPin(pin)) { "La clave debe tener 4 dígitos (o vacía para quitarla)" }
+        withContext(Dispatchers.IO) {
+            val account = accountDao.getAccountById(accountId) ?: return@withContext
+            accountDao.updateAccount(account.copy(pin = pin))
+        }
+    }
 
     suspend fun getReturns(accountId: Long): List<ReturnRecord> = withContext(Dispatchers.IO) {
         returnDao.getForAccount(accountId)

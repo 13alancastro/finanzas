@@ -101,6 +101,8 @@ fun AddEditClientDialog(
     voiceDraft: String?,
     voiceDraftName: String? = null,
     voiceDraftAmount: Double? = null,
+    voiceDraftPhone: String? = null,
+    voiceDraftAddress: String? = null,
     availableProducts: List<ProductItem> = emptyList(),
     onDismiss: () -> Unit,
     onSaveBitmap: (Context, Bitmap) -> String,
@@ -129,10 +131,10 @@ fun AddEditClientDialog(
         mutableStateOf(clientToEdit?.name ?: (voiceDraftName ?: ""))
     }
     var phone by remember {
-        mutableStateOf(clientToEdit?.phone ?: "")
+        mutableStateOf(clientToEdit?.phone ?: (voiceDraftPhone ?: ""))
     }
     var address by remember {
-        mutableStateOf(clientToEdit?.address ?: "")
+        mutableStateOf(clientToEdit?.address ?: (voiceDraftAddress ?: ""))
     }
     var amountPaidText by remember {
         mutableStateOf(

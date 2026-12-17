@@ -103,6 +103,7 @@ import com.example.ui.components.GreetingSummaryCard
 import com.example.ui.dialogs.AccountSwitchDialog
 import com.example.ui.dialogs.AddEditClientDialog
 import com.example.ui.dialogs.CashReceivedDialog
+import com.example.ui.dialogs.ClientsHistoryDialog
 import com.example.ui.dialogs.MonedaTotalesDialog
 import com.example.ui.dialogs.ReturnDialog
 import com.example.ui.dialogs.ReturnsHistoryDialog
@@ -185,6 +186,9 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
     val voiceDraft by viewModel.voiceDraftText.collectAsState()
     val voiceDraftName by viewModel.voiceDraftName.collectAsState()
     val voiceDraftAmount by viewModel.voiceDraftAmount.collectAsState()
+    val voiceDraftPhone by viewModel.voiceDraftPhone.collectAsState()
+    val voiceDraftAddress by viewModel.voiceDraftAddress.collectAsState()
+    val isClientsHistoryOpen by viewModel.isClientsHistoryOpen.collectAsState()
     val isLiquidationOpen by viewModel.isLiquidationOpen.collectAsState()
     val liquidationError by viewModel.liquidationError.collectAsState()
     val liquidationSuccessMessage by viewModel.liquidationSuccessMessage.collectAsState()
@@ -542,6 +546,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
                     onRecaudoTotalClick = { showTotalsSummary = true },
                     onReturnClick = { viewModel.openReturnDialog() },
                     onReturnsHistoryClick = { viewModel.openReturnsHistory() },
+                    onClientsHistoryClick = { viewModel.openClientsHistory() },
                     onCalendarClick = { viewModel.openCalendarDialog() },
                     onProductsClick = { viewModel.openProductsDialog() },
                     onExportPdfClick = {
@@ -734,6 +739,8 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             voiceDraft = voiceDraft,
             voiceDraftName = voiceDraftName,
             voiceDraftAmount = voiceDraftAmount,
+            voiceDraftPhone = voiceDraftPhone,
+            voiceDraftAddress = voiceDraftAddress,
             availableProducts = availableProducts,
             onDismiss = { viewModel.closeAddEditClientDialog() },
             onSaveBitmap = { ctx, bmp -> viewModel.saveGiftPhoto(ctx, bmp) },
@@ -987,6 +994,7 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
             onDismiss = { viewModel.closeAccountSwitchDialog() },
             onSelectAccount = { id -> viewModel.switchAccount(id) },
             onCreateAccount = { user, biz, pin -> viewModel.createAccount(user, biz, pin) },
+            onSetPin = { pin -> viewModel.setPin(pin) },
             onDeleteAccount = { id -> viewModel.deleteAccount(id) },
             onClearError = { viewModel.clearAccountError() }
         )
@@ -1093,13 +1101,17 @@ fun CocaColaApp(viewModel: AccountingViewModel) {
         )
     }
 
-    if (isReturnsHistoryOpen) {
-        ReturnsHistoryDialog(
-            returns = returns,
-            onDismiss = { viewModel.closeReturnsHistory() },
-            onExportPdf = { viewModel.exportReturnsPdf(context) },
-            onExportCsv = { viewModel.exportReturnsCsv(context) },
-            onDelete = { id -> viewModel.deleteReturn(id) }
+    if (isClientsHistoryOpen) {
+        ClientsHistoryDialog(
+            clients = allAccountClients,
+            onDismiss = { viewModel.closeClientsHistory() },
+            onCharge = { client, amount ->
+                viewModel.cobrarClienteGuardado(context, client, amount)
+                viewModel.closeClientsHistory()
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Cobro de ${currencyFormat.format(amount)} guardado para ${client.name}")
+                }
+            }
         )
     }
 }

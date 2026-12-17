@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -96,6 +97,7 @@ fun GreetingSummaryCard(
     onRecaudoTotalClick: () -> Unit,
     onReturnClick: () -> Unit,
     onReturnsHistoryClick: () -> Unit,
+    onClientsHistoryClick: () -> Unit,
     onCalendarClick: () -> Unit,
     onProductsClick: () -> Unit,
     onExportPdfClick: () -> Unit,
@@ -563,7 +565,16 @@ fun GreetingSummaryCard(
                 ) {
                     Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Ver devoluciones", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text("Ver devoluciones", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onClientsHistoryClick,
+                    modifier = Modifier.weight(1f).height(44.dp).testTag("clients_history_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Clientes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
 
